@@ -1,8 +1,8 @@
 # Everything Presence Grid
 
-[![Tests](https://github.com/clintongormley/everything-presence-pro-grid/actions/workflows/tests.yml/badge.svg)](https://github.com/clintongormley/everything-presence-pro-grid/actions/workflows/tests.yml)
-[![HACS Validation](https://github.com/clintongormley/everything-presence-pro-grid/actions/workflows/hacs.yml/badge.svg)](https://github.com/clintongormley/everything-presence-pro-grid/actions/workflows/hacs.yml)
-[![Hassfest](https://github.com/clintongormley/everything-presence-pro-grid/actions/workflows/hassfest.yml/badge.svg)](https://github.com/clintongormley/everything-presence-pro-grid/actions/workflows/hassfest.yml)
+[![Tests](https://github.com/HaniKazmi/everything-presence-pro-grid/actions/workflows/tests.yml/badge.svg)](https://github.com/HaniKazmi/everything-presence-pro-grid/actions/workflows/tests.yml)
+[![HACS Validation](https://github.com/HaniKazmi/everything-presence-pro-grid/actions/workflows/hacs.yml/badge.svg)](https://github.com/HaniKazmi/everything-presence-pro-grid/actions/workflows/hacs.yml)
+[![Hassfest](https://github.com/HaniKazmi/everything-presence-pro-grid/actions/workflows/hassfest.yml/badge.svg)](https://github.com/HaniKazmi/everything-presence-pro-grid/actions/workflows/hassfest.yml)
 [![Active installations](https://img.shields.io/badge/dynamic/json?color=41BDF5&logo=home-assistant&label=active%20installations&suffix=%20installs&cacheSeconds=15600&url=https://analytics.home-assistant.io/custom_integrations.json&query=$.eppgrid.total)](https://analytics.home-assistant.io/)
 
 Everything Presence Grid (formerly Everything Presence Pro Grid) is a Home
@@ -21,13 +21,13 @@ features — zones, the grid, target tracking, room calibration, and heatmaps �
 work identically on each. The Lite is a subset of the Pro: it keeps the spatial
 features plus CO₂ and light level, and drops the static-presence radar, motion
 sensor, and other extras. See
-[Hardware → Models](https://clintongormley.github.io/everything-presence-pro-grid/user-guide/hardware/#models)
+[Hardware → Models](https://hanikazmi.github.io/everything-presence-pro-grid/user-guide/hardware/#models)
 for the full comparison. When you flash over USB the model is detected
 automatically, and the panel hides the controls for hardware a Lite doesn't
 have.
 
 📖 **Full documentation:**
-<https://clintongormley.github.io/everything-presence-pro-grid/>
+<https://hanikazmi.github.io/everything-presence-pro-grid/>
 
 ![Live overview showing a calibrated room grid with zones, target markers, and furniture overlay.](docs/images/introduction/overview.png)
 
@@ -91,7 +91,7 @@ zone-specific actions, each named zone has its own **Zone Presence** entity
 (`binary_sensor.<device>_zone_<N>_presence`).
 
 These sensors are enough to build quite sophisticated automations. See the
-[Automations guide](https://clintongormley.github.io/everything-presence-pro-grid/user-guide/automations/)
+[Automations guide](https://hanikazmi.github.io/everything-presence-pro-grid/user-guide/automations/)
 for worked examples.
 
 ## Installation
@@ -101,7 +101,7 @@ for worked examples.
 Everything Presence Grid is in the **Marketplace**, which comes with Home
 Assistant, so there is nothing else to install first.
 
-[Open Everything Presence Grid in your Home Assistant](https://my.home-assistant.io/redirect/hacs_repository/?owner=clintongormley&repository=everything-presence-pro-grid&category=integration),
+[Open Everything Presence Grid in your Home Assistant](https://my.home-assistant.io/redirect/hacs_repository/?owner=HaniKazmi&repository=everything-presence-pro-grid&category=integration),
 or find it yourself:
 
 1. Go to **Settings → Marketplace**. The first time you open it, Home Assistant
@@ -127,13 +127,13 @@ Copy the `custom_components/eppgrid` directory to your Home Assistant
 `custom_components` folder and restart Home Assistant.
 
 See the
-[Installation guide](https://clintongormley.github.io/everything-presence-pro-grid/user-guide/installation/)
+[Installation guide](https://hanikazmi.github.io/everything-presence-pro-grid/user-guide/installation/)
 for the full walkthrough, including hardware setup, placement, calibration, and
 firmware flashing.
 
 ## Links
 
-- [Documentation](https://clintongormley.github.io/everything-presence-pro-grid/)
+- [Documentation](https://hanikazmi.github.io/everything-presence-pro-grid/)
 - [Everything Presence Pro hardware](https://shop.everythingsmart.io/products/everything-presence-pro)
 - [Everything Presence Lite hardware](https://shop.everythingsmart.io/products/everything-presence-lite)
 - [Everything Smart Technology](https://shop.everythingsmart.io/)

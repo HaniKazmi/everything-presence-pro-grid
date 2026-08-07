@@ -650,7 +650,7 @@ and serves it to the device over the LAN (the unauthenticated
 so a device with no internet access can still update. When HA can't determine a
 device-reachable URL, or the download/verify fails, it falls back to the pinned
 GitHub Pages URL built from `FIRMWARE_VERSION`
-(`https://clintongormley.github.io/everything-presence-pro-grid/fw/v{VERSION}/{variant}.json`),
+(`https://hanikazmi.github.io/everything-presence-pro-grid/fw/v{VERSION}/{variant}.json`),
 which the device fetches directly. Prefers the live session, falling back to a
 temporary connection when none is open.
 

@@ -115,7 +115,7 @@ EPP_MODELS = (EPP_MODEL_PRO, EPP_MODEL_LITE)
 # fills in from the repository it runs in (firmware/common/epp-core.yaml). The
 # integration can't do the same: HACS ships custom_components/ verbatim, so
 # there is no build step to substitute into.
-GITHUB_OWNER = "clintongormley"
+GITHUB_OWNER = "HaniKazmi"
 GITHUB_REPO = "everything-presence-pro-grid"
 
 # Browser-side firmware artifacts (ESP Web Flasher) — GitHub release

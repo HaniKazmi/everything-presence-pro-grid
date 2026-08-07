@@ -20,7 +20,7 @@ install first.
 
 ### Quick install (My Home Assistant link)
 
-[Open Everything Presence Grid in your Home Assistant](https://my.home-assistant.io/redirect/hacs_repository/?owner=clintongormley&repository=everything-presence-pro-grid&category=integration).
+[Open Everything Presence Grid in your Home Assistant](https://my.home-assistant.io/redirect/hacs_repository/?owner=HaniKazmi&repository=everything-presence-pro-grid&category=integration).
 
 Confirm the dialog in your Home Assistant to open the Everything Presence Grid
 page, then select **Install**.
@@ -45,7 +45,7 @@ through [HACS](https://hacs.xyz/).
 
 ### Quick install (My Home Assistant link)
 
-[Open Everything Presence Grid in your Home Assistant](https://my.home-assistant.io/redirect/hacs_repository/?owner=clintongormley&repository=everything-presence-pro-grid&category=integration).
+[Open Everything Presence Grid in your Home Assistant](https://my.home-assistant.io/redirect/hacs_repository/?owner=HaniKazmi&repository=everything-presence-pro-grid&category=integration).
 
 Confirm the dialog in your Home Assistant to open the Everything Presence Grid
 page in HACS. Click **Download**, then restart Home Assistant.
@@ -64,7 +64,7 @@ page in HACS. Click **Download**, then restart Home Assistant.
 If you can't use the Marketplace or HACS:
 
 1. Download the latest release archive from the
-    [Releases page](https://github.com/clintongormley/everything-presence-pro-grid/releases).
+    [Releases page](https://github.com/HaniKazmi/everything-presence-pro-grid/releases).
 1. Unpack it and copy `custom_components/eppgrid/` into your HA config's
     `custom_components/` folder.
 1. Restart Home Assistant.
