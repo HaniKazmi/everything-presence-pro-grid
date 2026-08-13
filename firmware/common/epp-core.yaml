@@ -28,6 +28,25 @@ substitutions:
   epp_repo_owner: "clintongormley"
   epp_repo_name: "everything-presence-pro-grid"
 
+  # Where the `epp` external component is fetched from. Overridden — as a whole
+  # mapping — by firmware/remote/*.yaml, the entry point adopted devices import.
+  #
+  # A `type: local` path is resolved against the directory of the *top-level*
+  # config, not the file that declares it (esphome/components/external_components:
+  # `CORE.relative_config_path(conf[CONF_PATH])`). In-repo that top level is
+  # firmware/variants/, so `../components` lands on firmware/components. For
+  # someone who imported this package into ESPHome Device Builder it is
+  # /config/esphome, and the same string demands /config/components — a
+  # directory only this repo has. Hence the git source for that path.
+  #
+  # This works because a substitution value may be any object and a `${var}`
+  # that spans the whole string is substituted by value, keeping its type; the
+  # substitution pass runs before the external-components pass, so the source
+  # mapping is fully resolved before either branch is taken.
+  epp_components_source:
+    type: local
+    path: ../components
+
 esphome:
   # Floor for DIY adopters who build from package_import_url with their own
   # ESPHome — the CI pin (firmware/requirements.txt) can't reach them. Set to
@@ -65,9 +84,7 @@ esphome:
             }
 
 external_components:
-  - source:
-      type: local
-      path: ../components
+  - source: ${epp_components_source}
     components: [epp]
 
 # Enable logging

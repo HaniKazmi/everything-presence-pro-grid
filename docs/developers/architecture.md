@@ -143,7 +143,9 @@ everything-presence-pro-grid/
 │   ├── lib/epp_zone_engine/     # C++ zone engine library + tests
 │   ├── lib/epp_component_helpers/ # Header-only host-testable helpers (NVS layout, ring buffer, JSON writer, etc.) + tests
 │   ├── common/                  # Shared ESPHome YAML fragments (LD2450, SEN0609, CO2, BLE, ethernet, base)
-│   └── variants/                # 2 firmware variants: wifi-ble-co2, ethernet-ble-co2
+│   ├── variants/                # 4 firmware variants (Pro wifi/ethernet, Lite ±CO2) — what CI compiles
+│   └── remote/                  # One twin per variant: same config, `epp` component fetched from git.
+│                                #   package_import_url points here so an adopted device needs no local files.
 ├── docs/
 │   ├── developers/
 │   │   ├── architecture.md      # This file

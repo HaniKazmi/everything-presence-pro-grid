@@ -17,6 +17,11 @@ and the integration's OTA button both fetch. Both 404, and post-release
 verification still reports success if its own list omits the variant too.
 
 These tests compare the five lists so that gap cannot open.
+
+A variant's name is written out once more, in firmware/remote/{variant}.yaml —
+the adoption entry point devices import. That one is checked separately, by
+tests/test_firmware_remote_entrypoints.py, because it is a file rather than a
+list entry; a new variant needs it too.
 """
 
 from __future__ import annotations

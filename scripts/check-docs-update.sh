@@ -36,6 +36,7 @@ DOC_DESCRIBED_PATHS=(
     '^frontend/src/translations/[^/]+\.json$'
     '^firmware/lib/epp_zone_engine/include/[^/]+\.h$'
     '^firmware/variants/[^/]+\.yaml$'
+    '^firmware/remote/[^/]+\.yaml$'
     '^firmware/common/[^/]+\.yaml$'
     '^firmware/components/epp/[^/]+\.(cpp|h|py)$'
     '^\.github/workflows/[^/]+\.yml$'

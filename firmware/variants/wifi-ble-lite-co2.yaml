@@ -6,7 +6,10 @@
 # status LED that ignores manual control. Use wifi-ble-lite.yaml for a bare
 # board.
 dashboard_import:
-  package_import_url: github://${epp_repo_owner}/${epp_repo_name}/firmware/variants/wifi-ble-lite-co2.yaml@main
+  # Adopting devices import ../remote/wifi-ble-lite-co2.yaml rather than this file:
+  # same config, but with the `epp` component fetched from git instead of a
+  # local path that only resolves inside this repo (../common/epp-core.yaml).
+  package_import_url: github://${epp_repo_owner}/${epp_repo_name}/firmware/remote/wifi-ble-lite-co2.yaml@main
   import_full_config: false
 
 substitutions:

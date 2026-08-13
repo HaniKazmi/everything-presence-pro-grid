@@ -14,10 +14,20 @@ esphome:
   # IDF headers the on_boot lambda needs are named here. `<...>` entries are
   # emitted at the top of main.cpp; the helper carries the disconnect-reason
   # table and the rollover-safe downtime maths, host-tested and free of IDF.
+  #
+  # epp_wifi_diag.h is named as a bare header, not as a path, deliberately. A
+  # path here is resolved against the directory of the *top-level* config, so
+  # `../lib/...` only exists for a build run from firmware/variants — an adopted
+  # device building from firmware/remote/*.yaml would look for it under
+  # /config/lib and fail. The epp component puts firmware/lib on lib_extra_dirs
+  # (from its own __file__, so it follows a git-fetched copy) and depends on
+  # epp_component_helpers, whose library.json exports -Iinclude; that puts the
+  # header on the compiler's search path for the whole src tree, which is how
+  # epp_component.h reaches its siblings in the same library.
   includes:
     - <esp_event.h>
     - <esp_wifi.h>
-    - ../lib/epp_component_helpers/include/epp_wifi_diag.h
+    - <epp_wifi_diag.h>
   on_boot:
     - priority: -100
       then:
