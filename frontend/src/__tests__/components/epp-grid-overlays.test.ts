@@ -31,20 +31,26 @@ async function mount(showOverlays: boolean): Promise<EppGrid> {
 	return el;
 }
 
+/**
+ * Cells carrying the INTERFERENCE stripe specifically. `background-image` on
+ * its own no longer identifies an overlay: out-of-reach cells use the same
+ * longhand for their cross-hatch (see hatchOver in lib/heatmap.ts), so the
+ * stripe's own error colour is what distinguishes it.
+ */
+function stripedCells(el: EppGrid): number {
+	return [...el.shadowRoot!.querySelectorAll(".cell")].filter((c) =>
+		(c as HTMLElement).getAttribute("style")?.includes("--error-color"),
+	).length;
+}
+
 describe("epp-grid showOverlays", () => {
 	it("renders overlay stripes by default (true)", async () => {
 		const el = await mount(true);
-		const styled = [...el.shadowRoot!.querySelectorAll(".cell")].some((c) =>
-			(c as HTMLElement).getAttribute("style")?.includes("background-image"),
-		);
-		expect(styled).toBe(true);
+		expect(stripedCells(el)).toBeGreaterThan(0);
 	});
 
 	it("omits overlay stripes when showOverlays is false", async () => {
 		const el = await mount(false);
-		const styled = [...el.shadowRoot!.querySelectorAll(".cell")].some((c) =>
-			(c as HTMLElement).getAttribute("style")?.includes("background-image"),
-		);
-		expect(styled).toBe(false);
+		expect(stripedCells(el)).toBe(0);
 	});
 });

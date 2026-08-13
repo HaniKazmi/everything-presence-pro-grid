@@ -796,6 +796,91 @@ describe("GridStateController", () => {
 			applySpy.mockRestore();
 		});
 
+		it("does not move furniture when saving and reloading onto the same origin", async () => {
+			// Round-trip regression. The origin stopped being a function of
+			// roomWidth once the room became extendable, so a configuration that
+			// omits it forces the load to guess `defaultOrigin(roomWidth)` — and
+			// every origin this version produces has a non-zero row, so the guess
+			// is wrong by that many cells and drags all the furniture with it.
+			host._configurationName = "RoundTrip";
+			host._grid = new Uint8Array(GRID_CELL_COUNT);
+			host._grid[5 * GRID_COLS + 6] = CELL_ROOM_BIT;
+			host._origin = { col: 4, row: 3 };
+			host._roomWidth = 2400;
+			host._roomDepth = 2400;
+			host._furniture = [
+				{
+					id: "f_1",
+					type: "svg",
+					icon: "armchair",
+					label: "Chair",
+					x: 900,
+					y: 1200,
+					width: 600,
+					height: 600,
+				} as any,
+			];
+			host.hass.callWS.mockResolvedValue({ configurations: {} });
+
+			await ctrl.saveConfiguration();
+			const saved = host.hass.callWS.mock.calls.find(
+				(c: any[]) => c[0].type === "eppgrid/save_configuration",
+			)![0].configuration;
+			expect(saved.origin).toEqual({ col: 4, row: 3 });
+
+			ctrl.configurations = [{ name: "RoundTrip", ...saved }];
+			const applySpy = vi
+				.spyOn(ctrl, "applyLayout")
+				.mockResolvedValue(undefined);
+			await ctrl.loadConfiguration("RoundTrip");
+			applySpy.mockRestore();
+
+			// Same grid, same origin ⇒ zero translation.
+			expect(host._furniture[0]).toMatchObject({ x: 900, y: 1200 });
+		});
+
+		it("anchors a configuration saved before the origin field to the derived origin", async () => {
+			// Backward compatibility: no `origin` key means the configuration was
+			// written when the anchor really was centred-on-row-0, so that is the
+			// right assumption for it — and only for it.
+			const templateGridArr = Array.from({ length: GRID_CELL_COUNT }, () => 0);
+			templateGridArr[2 * GRID_COLS + 3] = CELL_ROOM_BIT;
+
+			host._grid = new Uint8Array(GRID_CELL_COUNT); // empty ⇒ verbatim copy
+			ctrl.configurations = [
+				{
+					name: "Legacy",
+					grid: templateGridArr,
+					zones: [
+						{
+							type: "default" as const,
+							trigger: 5,
+							renew: 3,
+							timeout: 10,
+							handoff_timeout: 3,
+						},
+						null,
+						null,
+						null,
+						null,
+						null,
+						null,
+						null,
+					],
+					roomWidth: 3000,
+					roomDepth: 3000,
+					furniture: [],
+				},
+			];
+			const applySpy = vi
+				.spyOn(ctrl, "applyLayout")
+				.mockResolvedValue(undefined);
+			await ctrl.loadConfiguration("Legacy");
+			applySpy.mockRestore();
+
+			expect(host._origin).toEqual(defaultOrigin(3000));
+		});
+
 		it("aligns template zones to current room footprint and preserves current room dims", async () => {
 			// Pre-populate a non-empty current grid: room at rows 5-6, cols 6-7.
 			host._grid = new Uint8Array(GRID_CELL_COUNT);

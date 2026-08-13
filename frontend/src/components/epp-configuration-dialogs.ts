@@ -2,7 +2,7 @@ import { css, html, LitElement, nothing } from "lit";
 import { property } from "lit/decorators.js";
 import { renderConfigurationThumbnail } from "../lib/configuration-thumbnail.js";
 import type { FurnitureItem } from "../lib/furniture.js";
-import { defaultOrigin } from "../lib/grid.js";
+import { defaultOrigin, type GridOrigin } from "../lib/grid.js";
 import { getGridRoomMetrics, type SensorFov } from "../lib/room-geometry.js";
 import type { Zone0Config, ZoneConfig } from "../lib/zone-defaults.js";
 import { defaultLocalize, type LocalizeFn } from "../localize.js";
@@ -25,6 +25,10 @@ export interface ConfigurationEntry {
 	zones: (Zone0Config | ZoneConfig | null)[];
 	roomWidth: number;
 	roomDepth: number;
+	// The anchor the grid was painted against. Optional: configurations saved
+	// before the room became extendable carry none, and fall back to the
+	// derived `defaultOrigin(roomWidth)` that was correct for them.
+	origin?: GridOrigin | null;
 	furniture?: FurnitureItem[];
 	settings?: Record<string, unknown>;
 }
@@ -219,6 +223,7 @@ export class EppConfigurationDialogs extends LitElement {
 												t.roomWidth,
 												t.roomDepth,
 												t.furniture ?? [],
+												t.origin,
 											)}
                     </div>
                     <div class="configuration-card-info">

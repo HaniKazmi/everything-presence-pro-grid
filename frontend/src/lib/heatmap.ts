@@ -15,14 +15,50 @@ export const CELL_COLOR_OUTSIDE = "var(--secondary-background-color, #e0e0e0)";
 export const CELL_COLOR_ROOM = "var(--card-background-color, #fff)";
 export const CELL_BG_OUT_OF_RANGE =
 	"repeating-linear-gradient(45deg, transparent, transparent 3px, rgba(0,0,0,0.13) 3px, rgba(0,0,0,0.13) 4px), repeating-linear-gradient(-45deg, transparent, transparent 3px, rgba(0,0,0,0.13) 3px, rgba(0,0,0,0.13) 4px), #c8c8c8";
+/** The bare cross-hatch layers, sans backdrop, shared by every hatched state. */
+const CROSS_HATCH =
+	"repeating-linear-gradient(45deg, transparent, transparent 3px, rgba(0,0,0,0.13) 3px, rgba(0,0,0,0.13) 4px), repeating-linear-gradient(-45deg, transparent, transparent 3px, rgba(0,0,0,0.13) 3px, rgba(0,0,0,0.13) 4px)";
+
+/** Percent of the cell's own colour kept under the out-of-cone grey wash. */
+const OUT_OF_CONE_WASH_PCT = 62;
+
 /**
- * Decoration for cells inside the 120° cone but beyond the user's configured
- * max detection range.  Same cross-hatch pattern as CELL_BG_OUT_OF_RANGE, but
- * on the inside-room white background — reads as "same visual language, lesser
- * constraint (reachable physically, limited by config)".
+ * Cross-hatch an inside-room cell over its OWN colour rather than a fixed
+ * white. Since the room became extendable, an inside-room cell can sit out of
+ * the sensor's reach and still be one the user deliberately painted, and still
+ * belong to a named zone — hatching it onto a hardcoded backdrop would erase
+ * the zone colour and make a freshly painted room cell look identical to the
+ * padding it replaced. The hatch is the decoration; the colour is the data.
+ *
+ * Emitted as `background-color` + `background-image` longhands rather than the
+ * `background` shorthand: the base is frequently a `var()` or `color-mix()`,
+ * and a shorthand mixing those with gradient layers is dropped wholesale by
+ * jsdom's CSS parser, so the cells would render with no background at all
+ * under test while looking correct in a browser.
+ *
+ * @param base The cell's own fill (from `getCellColor`).
+ * @returns A CSS declaration fragment, semicolon-terminated.
  */
-export const CELL_BG_BEYOND_MAX_RANGE =
-	"repeating-linear-gradient(45deg, transparent, transparent 3px, rgba(0,0,0,0.13) 3px, rgba(0,0,0,0.13) 4px), repeating-linear-gradient(-45deg, transparent, transparent 3px, rgba(0,0,0,0.13) 3px, rgba(0,0,0,0.13) 4px), #fff";
+export function hatchOver(base: string): string {
+	return `background-color: ${base}; background-image: ${CROSS_HATCH};`;
+}
+
+/**
+ * Same idea for cells outside the sensor's 120° cone, but washed toward grey
+ * first. Out-of-cone is the *permanent* limitation — no setting reaches it,
+ * only remounting the sensor — so it reads heavier than the merely
+ * configured-out hatch while still showing the cell's zone colour through.
+ */
+export function coneShadeOver(base: string): string {
+	return hatchOver(
+		`color-mix(in srgb, ${base} ${OUT_OF_CONE_WASH_PCT}%, #808080)`,
+	);
+}
+
+/** Wrap a plain colour (or the legacy compound values) as the same fragment. */
+export function backgroundCss(value: string): string {
+	return `background: ${value};`;
+}
 
 /**
  * Fraction (percent) of neutral grey mixed into the room colour for the faded

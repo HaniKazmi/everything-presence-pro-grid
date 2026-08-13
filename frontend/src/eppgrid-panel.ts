@@ -2335,7 +2335,7 @@ export class EPPGridPanel extends LitElement {
 
     .unreachable-hint {
       display: flex;
-      align-items: center;
+      align-items: flex-start;
       gap: var(--epp-space-2, 8px);
       margin: 0 0 var(--epp-space-3, 12px);
       padding: var(--epp-space-2, 8px) var(--epp-space-3, 12px);
@@ -2353,6 +2353,64 @@ export class EPPGridPanel extends LitElement {
 
     .unreachable-hint .message {
       flex: 1;
+    }
+
+    .unreachable-hint .message p {
+      margin: 0;
+    }
+
+    .unreachable-hint .hatch-legend {
+      list-style: none;
+      margin: var(--epp-space-2, 8px) 0 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: var(--epp-space-1, 4px);
+      font-size: var(--epp-font-sm, 12px);
+      color: var(--epp-text-secondary, #757575);
+    }
+
+    .unreachable-hint .hatch-legend li {
+      display: flex;
+      align-items: center;
+      gap: var(--epp-space-2, 8px);
+    }
+
+    /* Swatches mirror epp-grid's two unreachable fills exactly (see
+       hatchOver / coneShadeOver in lib/heatmap.ts) so the legend and the
+       cells can't drift apart visually. */
+    .unreachable-hint .swatch {
+      flex: 0 0 auto;
+      width: 18px;
+      height: 18px;
+      border: 1px solid var(--epp-border, #e0e0e0);
+      border-radius: var(--epp-radius-sm, 4px);
+      background-image: repeating-linear-gradient(
+          45deg,
+          transparent,
+          transparent 3px,
+          rgba(0, 0, 0, 0.13) 3px,
+          rgba(0, 0, 0, 0.13) 4px
+        ),
+        repeating-linear-gradient(
+          -45deg,
+          transparent,
+          transparent 3px,
+          rgba(0, 0, 0, 0.13) 3px,
+          rgba(0, 0, 0, 0.13) 4px
+        );
+    }
+
+    .unreachable-hint .swatch.beyond-max-range {
+      background-color: var(--card-background-color, #fff);
+    }
+
+    .unreachable-hint .swatch.out-of-cone {
+      background-color: color-mix(
+        in srgb,
+        var(--card-background-color, #fff) 62%,
+        #808080
+      );
     }
 
     .loading-container {
@@ -3351,10 +3409,28 @@ export class EPPGridPanel extends LitElement {
 
 	private _renderUnreachableHint() {
 		if (!this._showUnreachableHint) return nothing;
+		// The two unreachable states are drawn differently (out-of-cone is
+		// washed toward grey, beyond-max-range keeps the cell colour) and only
+		// one of them is fixable, so the hint legends both with the swatch the
+		// user is actually looking at. This is the moment the distinction
+		// matters — a permanent legend under the grid would be clutter for
+		// everyone else.
 		return html`
 			<div class="unreachable-hint" role="status">
 				<ha-icon icon="mdi:radar"></ha-icon>
-				<span class="message">${this._localize("grid.unreachable_hint")}</span>
+				<div class="message">
+					<p>${this._localize("grid.unreachable_hint")}</p>
+					<ul class="hatch-legend">
+						<li>
+							<span class="swatch out-of-cone" aria-hidden="true"></span>
+							${this._localize("grid.out_of_cone_hatch")}
+						</li>
+						<li>
+							<span class="swatch beyond-max-range" aria-hidden="true"></span>
+							${this._localize("grid.beyond_max_range_hatch")}
+						</li>
+					</ul>
+				</div>
 				<epp-icon-button
 					icon="mdi:close"
 					.label=${this._localize("grid.unreachable_hint_dismiss")}

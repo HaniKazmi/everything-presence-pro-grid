@@ -26,10 +26,12 @@ import {
 	MAX_RANGE,
 } from "../lib/grid.js";
 import {
-	CELL_BG_BEYOND_MAX_RANGE,
+	backgroundCss,
 	CELL_BG_OUT_OF_RANGE,
+	coneShadeOver,
 	fadedRoomColor,
 	getCellColor,
+	hatchOver,
 	heatCellColor,
 	overlayStripeGradient,
 } from "../lib/heatmap.js";
@@ -842,24 +844,38 @@ export class EppGrid extends LitElement {
 				const inRange = cellStatus === "in_range";
 				const inside = cellIsInside(cellVal);
 				const inRoom = inRoomRect(c, r);
+				// A CSS declaration fragment, not a bare value: the hatched states
+				// need `background-color` + `background-image` longhands (see
+				// hatchOver) rather than the shorthand.
 				let bg: string;
 				if (inRange) {
-					bg = cellBg(cellVal);
+					bg = backgroundCss(cellBg(cellVal));
 				} else if (this.fadeUncovered) {
 					// Overview: out-of-coverage cells inside the room rectangle (out of
 					// cone / beyond max range) fade to a wash of the room colour so the
 					// room reads as a clean rectangle; cells beyond the rectangle keep
 					// the plain outside colour.
-					bg = inRoom ? faded : cellBg(cellVal);
-				} else if (cellStatus === "beyond_max_range" && inside) {
-					// Only inside-room cells get the hatch-on-white "configured out"
-					// decoration; outside-room padding rendered as plain outside so
-					// it doesn't read as an inside-room cell limited by config.
-					bg = CELL_BG_BEYOND_MAX_RANGE;
+					bg = backgroundCss(inRoom ? faded : cellBg(cellVal));
+				} else if (inside) {
+					// Inside-room cells out of the sensor's reach keep their OWN
+					// colour and take the hatch on top. Since the room became
+					// extendable these are cells the user deliberately painted, so
+					// they have to read as room cells (and stay readable when they
+					// carry a zone colour) — hatching onto a fixed backdrop made a
+					// freshly painted cell look identical to the padding it
+					// replaced. Out-of-cone washes toward grey on top of that: it
+					// is the permanent limitation, where beyond-max-range is merely
+					// the configured one.
+					bg =
+						cellStatus === "beyond_max_range"
+							? hatchOver(cellBg(cellVal))
+							: coneShadeOver(cellBg(cellVal));
 				} else if (cellStatus === "beyond_max_range") {
-					bg = cellBg(cellVal);
+					// Outside-room padding renders as plain outside, so it doesn't
+					// read as an inside-room cell limited by config.
+					bg = backgroundCss(cellBg(cellVal));
 				} else {
-					bg = CELL_BG_OUT_OF_RANGE;
+					bg = backgroundCss(CELL_BG_OUT_OF_RANGE);
 				}
 				// A floor plan replaces the flat room fill in clean (plain) mode:
 				// make in-room-rectangle cells transparent so the plan (a layer
@@ -867,11 +883,17 @@ export class EppGrid extends LitElement {
 				// room colour. Out-of-rectangle cells keep their outside shading; the
 				// plan layer is clipped to the same rectangle.
 				if (planActive && plain && inRoom) {
-					bg = "transparent";
+					// Shorthand on purpose: it also resets any background-image a
+					// hatched branch above may have set.
+					bg = backgroundCss("transparent");
 				}
 				let occupancyStyle = "";
 				// Plain mode drops the occupancy glow (a detection-zone cue).
-				if (!plain && inRange && inside) {
+				// Reach is deliberately NOT a condition: a zone can span reachable
+				// and unreachable cells, and lighting only half of it when the zone
+				// triggers reads as a rendering fault rather than as coverage info
+				// (which the hatch already carries).
+				if (!plain && inside) {
 					const zoneId = cellZone(cellVal);
 					if (occupancy[zoneId]) {
 						const namedColor =
@@ -881,16 +903,21 @@ export class EppGrid extends LitElement {
 						occupancyStyle = `position: relative; z-index: 1; box-shadow: 0 0 8px 1px color-mix(in srgb, ${zoneColor} 60%, ${mixBase});`;
 					}
 				}
+				// Reach is not a condition here either — an entry-point or
+				// interference overlay painted on an out-of-reach cell is still
+				// real, saved state, and hiding its stripe would make it
+				// un-editable in place.
 				const overlayMarker =
-					!plain && showOverlays && inRange && inside
+					!plain && showOverlays && inside
 						? (OVERLAY_STRIPE_CSS[cellOverlay(cellVal)] ?? "")
 						: "";
 				// Paint handlers exist on every cell in the editor — including cells
 				// out of the sensor's reach (out of the 120° cone or beyond the
 				// configured max range). A room can extend past what the sensor can
 				// currently see; the cross-hatch stays as a decoration explaining why
-				// nothing will be detected there (see _renderFirstUnreachableHint),
-				// not a restriction on what can be painted. The live grid stays a
+				// nothing will be detected there (the panel legends both hatches in
+				// its _renderUnreachableHint), not a restriction on what can be
+				// painted. The live grid stays a
 				// passive display (hover there used to dispatch cell-paint events
 				// nothing listened to).
 				const paintable = this.editable;
@@ -901,7 +928,7 @@ export class EppGrid extends LitElement {
 					<div
 						class="cell"
 						data-idx="${idx}"
-						style="background: ${bg}; width: ${cellPx}px; height: ${cellPx}px; ${occupancyStyle} ${overlayMarker}"
+						style="${bg} width: ${cellPx}px; height: ${cellPx}px; ${occupancyStyle} ${overlayMarker}"
 						@pointerdown=${
 							paintable
 								? (e: PointerEvent) => this._onCellPointerDown(idx, e, !inRange)
@@ -1248,18 +1275,24 @@ export class EppGrid extends LitElement {
 		visCols: number,
 		visRows: number,
 	) {
-		if (!this.walkedQuad) return nothing;
+		if (this.walkedQuad?.length !== 4) return nothing;
 		const coords = this.walkedQuad
 			.map((p) => {
 				const cell = mapTargetToGridCell(p.x, p.y, this.origin);
 				if (!cell) return null;
 				const xPct = ((cell.col - minCol) / visCols) * 100;
 				const yPct = ((cell.row - minRow) / visRows) * 100;
+				// All 4 corners or none. The outline is unclipped (the svg has
+				// to overflow so a corner sitting on the boundary isn't shaved),
+				// so a corner outside the render window would draw over the
+				// surrounding editor chrome rather than being cropped — which
+				// happens whenever the room is erased back smaller than the
+				// rectangle that was walked. Dropping the whole outline is the
+				// honest answer: a partial one reads as a broken room.
+				if (xPct < 0 || xPct > 100 || yPct < 0 || yPct > 100) return null;
 				return `${xPct},${yPct}`;
 			})
 			.filter((c): c is string => c !== null);
-		// All 4 corners or none — a partial outline (some off the render
-		// window) would look like a broken shape rather than a room.
 		if (coords.length < 4) return nothing;
 		return html`<svg class="walked-quad" viewBox="0 0 100 100" preserveAspectRatio="none">
 			<polygon

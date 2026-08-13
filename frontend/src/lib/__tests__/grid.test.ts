@@ -722,15 +722,86 @@ describe("recentreGrid", () => {
 	});
 
 	it("never drops a painted cell", () => {
+		// Flush on the left and top with slack on both opposite edges, so this
+		// actually exercises a two-axis shift rather than asserting over a
+		// no-op (freeLeft=0, freeRight=13; freeTop=0, freeBottom=16).
 		const grid = gridWithCells([
 			[0, 0],
-			[3, 19],
-			[19, 10],
+			[3, 3],
+			[6, 2],
 		]);
 		const before = grid.reduce((n, v) => n + (v !== 0 ? 1 : 0), 0);
-		const result = recentreGrid(grid, { col: 1, row: 1 });
+		const result = recentreGrid(grid, { col: 1, row: 0 });
+		expect(result.grid).not.toBe(grid);
 		const after = result.grid.reduce((n, v) => n + (v !== 0 ? 1 : 0), 0);
 		expect(after).toBe(before);
+	});
+
+	it("leaves a freshly calibrated room exactly where the wizard put it", () => {
+		// THE regression this gate exists for. initGridFromRoom centres the room
+		// horizontally and leaves a single buffer row above it — deliberately
+		// asymmetric, because rows above the sensor are out-of-cone dead canvas.
+		// An unconditional halfway-shift would "rebalance" that buffer to ~6 rows
+		// on the very first apply, silently halving forward reach on the fixed
+		// 6 m canvas. No edge is under pressure here, so nothing may move.
+		for (const [w, d] of [
+			[3600, 2400],
+			[3000, 3000],
+			[4000, 4000],
+			[5000, 5000],
+		]) {
+			const init = initGridFromRoom(w, d);
+			const result = recentreGrid(init.grid, init.origin);
+			expect(result.grid, `${w}x${d} grid`).toBe(init.grid);
+			expect(result.origin, `${w}x${d} origin`).toBe(init.origin);
+		}
+	});
+
+	it("does not shift an off-centre room that still has room on both sides", () => {
+		// Imbalance alone is not a trigger: cols 2-6 leaves 2 free left and 13
+		// free right, but neither margin is zero, so the user can still grow
+		// either way and nothing needs reclaiming.
+		const grid = gridWithCells([
+			[2, 9],
+			[6, 9],
+		]);
+		const origin = { col: 2, row: 9 };
+		const result = recentreGrid(grid, origin);
+		expect(result.grid).toBe(grid);
+		expect(result.origin).toBe(origin);
+	});
+
+	it("caps a downward shift at one free row behind the sensor", () => {
+		// Painting one row behind the sensor (row 0, with origin.row 1) is a real
+		// request for elbow room there, so the shift happens — but the halfway
+		// rule would answer it with dr=floor(17/2)=8, stranding 8 permanently
+		// out-of-cone rows above the room and spending 2.4 m of forward reach.
+		const grid = gridWithCells([
+			[9, 0],
+			[9, 2],
+		]);
+		const result = recentreGrid(grid, { col: 5, row: 1 });
+		expect(result.origin).toEqual({ col: 5, row: 2 });
+		const bounds = getRawRoomBounds(result.grid);
+		// Exactly one free row above the room, and it sits behind the sensor.
+		expect(bounds.minRow).toBe(1);
+		expect(result.origin.row - bounds.minRow).toBe(1);
+	});
+
+	it("does not cap an upward shift (the cap only shortens, never invents)", () => {
+		// Flush at the bottom with a deep behind-sensor buffer: reclaiming those
+		// rows is exactly what should happen, and the behind-sensor cap must not
+		// block it just because origin.row is large.
+		const grid = gridWithCells([
+			[9, 4],
+			[9, 19],
+		]);
+		const result = recentreGrid(grid, { col: 5, row: 4 });
+		// freeTop=4, freeBottom=0 → dr=floor(-4/2)=-2
+		expect(result.origin).toEqual({ col: 5, row: 2 });
+		const bounds = getRawRoomBounds(result.grid);
+		expect(bounds.minRow).toBe(2);
+		expect(bounds.maxRow).toBe(17);
 	});
 
 	it("preserves each cell's real-world position across the shift", () => {

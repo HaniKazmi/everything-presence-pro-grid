@@ -310,14 +310,17 @@ export function initGridFromRoom(
  * time, not continuously, so it only reacts to genuine, already-painted
  * pressure against an edge rather than pre-emptively guessing.
  *
- * Both axes use the same symmetric halfway-shift, including rows — despite
- * `initGridFromRoom` treating rows asymmetrically (a single fixed buffer,
- * not centered). That's not a contradiction: the small initial buffer is a
- * *default*, not a ceiling. If a save shows cells painted right up against
- * row 0 — the user demonstrably needs more room near the sensor than the
- * default guessed — rebalancing evenly is the correct reactive response,
- * exactly as it would be for any other edge. Only the *unprompted* default
- * favours depth over an near-sensor buffer no one has asked to use yet.
+ * The trigger is per-axis edge pressure — a zero margin on one side — not
+ * mere imbalance. An unconditional halfway-shift would fire on the first
+ * apply after every calibration and immediately undo `initGridFromRoom`'s
+ * deliberately asymmetric row placement, which is the difference between
+ * "one spare row near the sensor" and "a third of the canvas stranded
+ * behind the sensor wall". The initial buffer is a *default*, not a
+ * ceiling, but it takes a painted cell against row 0 to raise it.
+ *
+ * Rows are further asymmetric on purpose. Free rows behind the sensor wall
+ * are permanently out-of-cone, so a downward shift is capped at leaving one
+ * of them; horizontal shifts have no such notion and are uncapped.
  *
  * Returns the SAME grid/origin references (not copies) when there's nothing
  * to shift, so callers can use reference equality to skip work that only
@@ -337,13 +340,36 @@ export function recentreGrid(
 	const freeTop = bounds.minRow;
 	const freeBottom = GRID_ROWS - 1 - bounds.maxRow;
 
+	// Only EDGE PRESSURE triggers a shift: one margin on the axis has to be
+	// zero, i.e. the user has actually painted right up against that edge and
+	// has nowhere left to grow. Without this gate the rebalance fires on every
+	// apply — including the very first one after calibration, where it would
+	// undo `initGridFromRoom`'s deliberately asymmetric row placement and dump
+	// several rows of the fixed canvas behind the sensor wall, where they are
+	// out-of-cone by construction and can never be useful.
+	const squeezedX = freeLeft === 0 || freeRight === 0;
+	const squeezedY = freeTop === 0 || freeBottom === 0;
+
 	// Halfway toward balanced, floor-rounded. Provably bounded by the smaller
 	// of the two free margins on that axis (both are >= 0 by construction),
 	// so shifting by this amount can never push a painted cell past either
 	// edge — the loop below's bounds check is defense-in-depth, not a
 	// silent-drop path that should ever actually trigger.
-	const dc = Math.floor((freeRight - freeLeft) / 2);
-	const dr = Math.floor((freeBottom - freeTop) / 2);
+	const dc = squeezedX ? Math.floor((freeRight - freeLeft) / 2) : 0;
+	let dr = squeezedY ? Math.floor((freeBottom - freeTop) / 2) : 0;
+
+	// Rows behind the sensor wall (grid row < origin.row, i.e. negative
+	// calibration y) are always outside the 120° cone, so FREE ones are dead
+	// canvas. A downward shift creates them, and the halfway rule alone would
+	// happily create several: painting one row behind the sensor in a shallow
+	// room asks for elbow room there and would otherwise be answered with five
+	// dead rows, paid for out of forward reach on a fixed 6 m canvas. Cap the
+	// free behind-sensor rows at one. Only positive (downward) shifts are
+	// capped — this must never manufacture a shift, only shorten one.
+	if (dr > 0) {
+		const freeBehindSensor = Math.min(bounds.minRow, origin.row);
+		dr = Math.min(dr, Math.max(0, 1 - freeBehindSensor));
+	}
 	if (dc === 0 && dr === 0) return { grid, origin };
 
 	const shifted = new Uint8Array(GRID_CELL_COUNT);

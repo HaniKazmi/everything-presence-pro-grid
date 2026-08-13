@@ -81,6 +81,19 @@ function cellStyles(el: EppGrid): string[] {
 	).map((c) => (c.getAttribute("style") ?? "").toLowerCase());
 }
 
+/**
+ * Lowercased inline `style` of one specific cell by grid position. Reads the
+ * `style` ATTRIBUTE, not `style.cssText`: jsdom silently drops declarations
+ * containing `var()` or `color-mix()`, which is most of them here.
+ */
+function styleOfCell(el: EppGrid, row: number, col: number): string {
+	const cell = el.shadowRoot!.querySelector(
+		`.cell[data-idx="${row * GRID_COLS + col}"]`,
+	) as HTMLElement | null;
+	if (!cell) throw new Error(`cell (${col},${row}) not in the render window`);
+	return (cell.getAttribute("style") ?? "").toLowerCase();
+}
+
 // The cell's inline `width: Npx` is computed from cellPx in render(), so we can
 // drive the measured width/height directly (happy-dom has no layout) and read
 // it back.
@@ -721,9 +734,13 @@ describe("epp-grid plain mode (clean card map)", () => {
 		});
 		document.body.appendChild(el);
 		await el.updateComplete;
-		expect(cellStyles(el).some((s) => s.includes("background-image"))).toBe(
-			false,
-		);
+		// Assert on the overlay STRIPE colours specifically, not on
+		// background-image as such: the out-of-reach cross-hatch is also a
+		// background-image now (it needs the longhand so a var()/color-mix()
+		// base survives), and it is range shading, not an overlay.
+		const styles = cellStyles(el);
+		expect(styles.some((s) => s.includes("rgba(60,60,60,0.7)"))).toBe(false);
+		expect(styles.some((s) => s.includes("#cc3333"))).toBe(false);
 		document.body.removeChild(el);
 	});
 
@@ -971,17 +988,22 @@ describe("epp-grid furniture overlay", () => {
 	});
 });
 
-// Beyond-max-range cells use CELL_BG_BEYOND_MAX_RANGE (cross-hatch on #fff).
-// JSDOM collapses the compound gradient so only the surviving fill colour
-// reliably distinguishes it from CELL_BG_OUT_OF_RANGE (#c8c8c8) and from the
-// #cc3333 interference patterns.
-function isBeyondMaxRangeCell(c: HTMLElement): boolean {
+// An inside-room cell out of the sensor's reach keeps its OWN colour as
+// `background-color` and takes the cross-hatch as `background-image` (see
+// hatchOver). Out-of-cone additionally washes that colour toward #808080 via
+// color-mix, which is what separates the two unreachable states — and both
+// from the flat #c8c8c8 outside-room hatch.
+function isHatchedInsideCell(c: HTMLElement): boolean {
 	const bg = c.style.cssText;
 	return (
-		bg.includes("repeating-linear-gradient") &&
-		bg.includes("#fff") &&
-		!bg.includes("#cc3333")
+		bg.includes("background-image") &&
+		bg.includes("rgba(0,0,0,0.13)") &&
+		!bg.includes("#c8c8c8")
 	);
+}
+
+function isBeyondMaxRangeCell(c: HTMLElement): boolean {
+	return isHatchedInsideCell(c) && !c.style.cssText.includes("#808080");
 }
 
 describe("epp-grid darkness (sensor FOV)", () => {
@@ -1090,6 +1112,139 @@ describe("epp-grid darkness (sensor FOV)", () => {
 		);
 		expect(outsideCells.length).toBeGreaterThan(0);
 
+		document.body.removeChild(el);
+	});
+
+	it("shows a painted out-of-cone cell as a room cell, not as padding", async () => {
+		// The headline case for the extendable room, and the one with no
+		// feedback before: initGridFromRoom leaves a free row ABOVE the room so
+		// the near-sensor strip is paintable, and that row is out-of-cone by
+		// construction. If the out-of-cone branch ignores the room bit, adding
+		// the cell to the room changes nothing on screen and the feature looks
+		// broken.
+		const perspective = [1, 0, 1500, 0, 1, 0, 0, 0];
+		const init = initGridFromRoom(3000, 4000);
+		const before = createGrid({
+			perspective,
+			grid: init.grid,
+			origin: init.origin,
+			maxRangeMm: 6000,
+		});
+		document.body.appendChild(before);
+		await before.updateComplete;
+		const paddingStyle = styleOfCell(before, 0, init.origin.col);
+		document.body.removeChild(before);
+
+		// Paint that same cell into the room.
+		const painted = new Uint8Array(init.grid);
+		painted[0 * GRID_COLS + init.origin.col] = CELL_ROOM_BIT;
+		const after = createGrid({
+			perspective,
+			grid: painted,
+			origin: init.origin,
+			maxRangeMm: 6000,
+		});
+		document.body.appendChild(after);
+		await after.updateComplete;
+		const roomStyle = styleOfCell(after, 0, init.origin.col);
+		document.body.removeChild(after);
+
+		// Guard the fixture itself: both cells must genuinely be out-of-cone,
+		// or this test proves nothing about the out-of-cone branch.
+		expect(paddingStyle).toContain("#c8c8c8");
+		expect(roomStyle).toContain("rgba(0,0,0,0.13)");
+
+		expect(roomStyle).not.toBe(paddingStyle);
+		// It reads as an inside cell (its own colour under the hatch), not as
+		// the flat grey used for outside-room padding.
+		expect(roomStyle).toContain("card-background-color");
+		expect(roomStyle).not.toContain("#c8c8c8");
+	});
+
+	it("keeps a named zone's colour visible on an out-of-reach cell", async () => {
+		// A zone can straddle the reach boundary; the hatch is a decoration on
+		// top of the zone colour, never a replacement for it.
+		const perspective = [1, 0, 1500, 0, 1, 0, 0, 0];
+		const init = initGridFromRoom(3000, 4000);
+		const grid = new Uint8Array(init.grid);
+		grid[0 * GRID_COLS + init.origin.col] = CELL_ROOM_BIT | (1 << 1); // zone 1
+		const zoneConfigs = new Array(7).fill(null);
+		zoneConfigs[0] = { name: "Z1", color: "#ff0000", type: "default" };
+
+		const el = createGrid({
+			perspective,
+			grid,
+			origin: init.origin,
+			zoneConfigs,
+			maxRangeMm: 6000,
+		});
+		document.body.appendChild(el);
+		await el.updateComplete;
+		const style = styleOfCell(el, 0, init.origin.col);
+		document.body.removeChild(el);
+
+		expect(style).toContain("#ff0000");
+		expect(style).toContain("rgba(0,0,0,0.13)"); // still hatched
+	});
+
+	it("draws the walked-quad outline when all four corners are in view", async () => {
+		const init = initGridFromRoom(3000, 4000);
+		const el = createGrid({
+			grid: init.grid,
+			origin: init.origin,
+			perspective: [1, 0, 1500, 0, 1, 0, 0, 0],
+			walkedQuad: [
+				{ x: 0, y: 0 },
+				{ x: 2700, y: 0 },
+				{ x: 2700, y: 3900 },
+				{ x: 0, y: 3900 },
+			],
+		});
+		document.body.appendChild(el);
+		await el.updateComplete;
+		const poly = el.shadowRoot!.querySelector(".walked-quad polygon");
+		expect(poly).not.toBeNull();
+		expect(poly!.getAttribute("points")!.split(" ")).toHaveLength(4);
+		document.body.removeChild(el);
+	});
+
+	it("drops the whole outline when a corner falls outside the render window", async () => {
+		// The svg is unclipped, so a corner outside the window would paint over
+		// the editor chrome around the grid. This happens for real: erase the
+		// room back smaller than the rectangle that was walked and the window
+		// shrinks while the quad stays put.
+		const init = initGridFromRoom(3000, 4000);
+		const el = createGrid({
+			grid: init.grid,
+			origin: init.origin,
+			perspective: [1, 0, 1500, 0, 1, 0, 0, 0],
+			walkedQuad: [
+				{ x: -3000, y: 0 }, // well left of the padded window
+				{ x: 2700, y: 0 },
+				{ x: 2700, y: 3900 },
+				{ x: 0, y: 3900 },
+			],
+		});
+		document.body.appendChild(el);
+		await el.updateComplete;
+		expect(el.shadowRoot!.querySelector(".walked-quad")).toBeNull();
+		document.body.removeChild(el);
+	});
+
+	it("renders no outline for a malformed quad", async () => {
+		const init = initGridFromRoom(3000, 4000);
+		const el = createGrid({
+			grid: init.grid,
+			origin: init.origin,
+			perspective: [1, 0, 1500, 0, 1, 0, 0, 0],
+			walkedQuad: [
+				{ x: 0, y: 0 },
+				{ x: 2700, y: 0 },
+			],
+		});
+		document.body.appendChild(el);
+		await el.updateComplete;
+		expect(el.shadowRoot!.querySelector(".walked-quad")).toBeNull();
 		document.body.removeChild(el);
 	});
 
@@ -1355,9 +1510,14 @@ describe("epp-grid darkness (sensor FOV)", () => {
 		const styles = cellStyles(el);
 
 		expect(styles.some((s) => s.includes("#c8c8c8"))).toBe(true);
-		expect(
-			styles.some((s) => s.includes("color-mix") && s.includes("#808080")),
-		).toBe(false);
+		// Both the overview's faded fill and the editor's out-of-cone shade mix
+		// toward #808080, so the wash colour alone no longer separates them —
+		// the hatch does. With fadeUncovered off, every washed cell must still
+		// carry the cross-hatch; a washed cell WITHOUT it would be the overview
+		// fill leaking into the editor.
+		const washed = styles.filter((s) => s.includes("#808080"));
+		expect(washed.length).toBeGreaterThan(0);
+		expect(washed.every((s) => s.includes("rgba(0,0,0,0.13)"))).toBe(true);
 
 		document.body.removeChild(el);
 	});

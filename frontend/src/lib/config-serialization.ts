@@ -261,7 +261,7 @@ export function parseFurniture(rawFurniture: unknown): FurnitureItem[] {
 }
 
 /** Validate a stored `origin` blob: two finite integers, or null. */
-function parseOrigin(raw: unknown): GridOrigin | null {
+export function parseOrigin(raw: unknown): GridOrigin | null {
 	const o = raw as { col?: unknown; row?: unknown } | null | undefined;
 	if (o && Number.isInteger(o.col) && Number.isInteger(o.row)) {
 		return { col: o.col as number, row: o.row as number };

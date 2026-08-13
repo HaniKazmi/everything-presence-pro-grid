@@ -6,7 +6,7 @@ import {
 	determineOverlayPaintAction,
 	determinePaintAction,
 } from "../lib/cell-painting.js";
-import { validHexColor } from "../lib/config-serialization.js";
+import { parseOrigin, validHexColor } from "../lib/config-serialization.js";
 import {
 	clampFurnitureMove,
 	computeFurnitureResize,
@@ -32,6 +32,7 @@ import {
 	defaultOrigin,
 	GRID_CELL_COUNT,
 	GRID_CELL_MM,
+	type GridOrigin,
 	getRoomBounds,
 	gridHasInsideRoom,
 	initGridFromRoom,
@@ -591,6 +592,9 @@ export class GridStateController implements ReactiveController {
 		zones: (Zone0Config | ZoneConfig | null)[];
 		roomWidth: number;
 		roomDepth: number;
+		// Absent on configurations saved before the room became extendable;
+		// `parseOrigin` + `defaultOrigin` handle that at the load site.
+		origin?: GridOrigin | null;
 		furniture?: FurnitureItem[];
 		settings?: { [key: string]: any };
 	}[] = [];
@@ -621,6 +625,14 @@ export class GridStateController implements ReactiveController {
 			zones,
 			roomWidth: this.host._roomWidth,
 			roomDepth: this.host._roomDepth,
+			// The grid blob is meaningless without the anchor it was painted
+			// against: cell (col,row) is at calibration-space
+			// ((col - origin.col) * 300, (row - origin.row) * 300) mm, and since
+			// the room became extendable the origin is per-device state, not a
+			// function of roomWidth. Omitting it made every load fall back to
+			// `defaultOrigin(roomWidth)` and translate furniture by the delta
+			// against an anchor the template never actually used.
+			origin: { ...this.host._origin },
 			furniture: this.host._furniture.map((f) => ({ ...f })),
 			settings: this.host._buildSparseSettings(),
 		};
@@ -718,6 +730,12 @@ export class GridStateController implements ReactiveController {
 		const templateGrid = new Uint8Array(cfg.grid);
 		const currentHasRoom = gridHasInsideRoom(this.host._grid);
 		const templateHasRoom = gridHasInsideRoom(templateGrid);
+		// The anchor the template's own cells were painted against. Stored
+		// since configurations started carrying `origin`; configurations saved
+		// before that always used the derived centred-on-row-0 placement, so
+		// that stays the fallback (and is correct for them).
+		const templateOrigin =
+			parseOrigin(cfg.origin) ?? defaultOrigin(cfg.roomWidth);
 		this.host._grid = alignTemplateGrid(templateGrid, this.host._grid);
 		this.host._zoneConfigs = Array.from(
 			{ length: NUM_ZONE_SLOTS },
@@ -728,29 +746,26 @@ export class GridStateController implements ReactiveController {
 			this.host._roomDepth = cfg.roomDepth;
 			// The grid AND furniture both come from the template verbatim
 			// (alignTemplateGrid's empty-current fallback above), so the live
-			// origin must adopt the template's own assumed anchor — saved
-			// configurations predate the origin field and always assume the
-			// default centered-on-row-0 placement.
-			this.host._origin = defaultOrigin(cfg.roomWidth);
+			// origin must adopt the template's own anchor wholesale.
+			this.host._origin = templateOrigin;
 			this.host._furniture = (cfg.furniture || []).map((f: any) => ({
 				...f,
 			}));
 		} else {
 			// Translate furniture by the same cell offset zones got, plus a
-			// correction for the difference between the template's assumed
-			// anchor (it predates the origin field) and the live device's
-			// actual one — furniture x/y are calibration-space mm, which
-			// `boundsToRoomMm`/`cellCenterMm` read relative to the origin.
+			// correction for the difference between the template's anchor and
+			// the live device's actual one — furniture x/y are calibration-space
+			// mm, which `boundsToRoomMm`/`cellCenterMm` read relative to the
+			// origin.
 			const { dr, dc } = computeAlignmentOffset(
 				templateGrid,
 				this.host._grid,
 				templateHasRoom,
 				currentHasRoom,
 			);
-			const originB = defaultOrigin(cfg.roomWidth);
 			const originC = this.host._origin;
-			const dxMm = (dc + originB.col - originC.col) * GRID_CELL_MM;
-			const dyMm = (dr + originB.row - originC.row) * GRID_CELL_MM;
+			const dxMm = (dc + templateOrigin.col - originC.col) * GRID_CELL_MM;
+			const dyMm = (dr + templateOrigin.row - originC.row) * GRID_CELL_MM;
 			this.host._furniture = (cfg.furniture || []).map((f: any) => ({
 				...f,
 				x: f.x + dxMm,
