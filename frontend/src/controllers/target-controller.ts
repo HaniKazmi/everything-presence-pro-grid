@@ -218,8 +218,7 @@ export class TargetController implements ReactiveController {
 						y: t.y,
 					})),
 					this.host._grid,
-					this.host._roomWidth,
-					this.host._roomDepth,
+					this.host._origin,
 				);
 			}
 			// Tick the local engine once per target frame and cache the result
@@ -254,12 +253,7 @@ export class TargetController implements ReactiveController {
 			// treat as not-tracking so a stale flag isn't set from raw space.
 			return { active: false, x: null, y: null };
 		});
-		this._overlayTracker.update(
-			targets,
-			this.host._grid,
-			this.host._roomWidth,
-			this.host._roomDepth,
-		);
+		this._overlayTracker.update(targets, this.host._grid, this.host._origin);
 		this._rawFedThisCycle = true;
 	}
 
@@ -284,8 +278,7 @@ export class TargetController implements ReactiveController {
 				onOverlay: overlayFlags[i] ?? false,
 			})),
 			grid: this.host._grid,
-			roomWidth: this.host._roomWidth,
-			roomDepth: this.host._roomDepth,
+			origin: this.host._origin,
 			// slots is [Zone0Config, ZoneConfig|null × 7]; slice(1) is named zones only.
 			zoneConfigs: slots.slice(1) as (ZoneConfig | null)[],
 			roomType: z0.type,

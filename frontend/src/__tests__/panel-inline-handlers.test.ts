@@ -338,7 +338,9 @@ describe("_applyLayout zone/furniture serialization", () => {
 			handoff_timeout: 5,
 		};
 		// Set up a proper room grid and paint a cell with zone 1 so it doesn't get pruned
-		a._grid = initGridFromRoom(3000, 4000);
+		const initial = initGridFromRoom(3000, 4000);
+		a._grid = initial.grid;
+		a._origin = initial.origin;
 		a._grid[5 * GRID_COLS + 5] = 0x03; // CELL_ROOM_BIT | (1 << CELL_ZONE_SHIFT)
 		a._furniture = [
 			{

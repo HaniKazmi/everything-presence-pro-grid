@@ -9,6 +9,7 @@ import {
 	GRID_CELL_COUNT,
 	GRID_COLS,
 	GRID_ROWS,
+	type GridOrigin,
 } from "./grid.js";
 import { getZoneThresholds, type ZoneConfig } from "./zone-defaults.js";
 
@@ -79,8 +80,7 @@ export interface ZoneEngineParams {
 		onOverlay?: boolean;
 	}[];
 	grid: Uint8Array;
-	roomWidth: number;
-	roomDepth: number;
+	origin: GridOrigin;
 	zoneConfigs: (ZoneConfig | null)[];
 	roomType: ZoneConfig["type"];
 	roomTrigger: number;
@@ -420,18 +420,8 @@ function stepPendingRelocation(ctx: TickContext): void {
 			}
 		}
 		if (!held) continue;
-		const np = mapTargetToGridCell(
-			t.x,
-			t.y,
-			params.roomWidth,
-			params.roomDepth,
-		);
-		const pp = mapTargetToGridCell(
-			prevXY.x,
-			prevXY.y,
-			params.roomWidth,
-			params.roomDepth,
-		);
+		const np = mapTargetToGridCell(t.x, t.y, params.origin);
+		const pp = mapTargetToGridCell(prevXY.x, prevXY.y, params.origin);
 		// Mirror firmware xy_to_col_row's false return: an off-grid col/row skips
 		// relocation. mapTargetToGridCell itself does NOT bounds-check, so use
 		// targetCellIndex (floor + grid bounds) to match the C++ engine exactly.
@@ -532,12 +522,7 @@ function stepPerTargetEval(ctx: TickContext): void {
 		const signal = t.signal;
 		targetSignal.set(i, signal);
 
-		const pos = mapTargetToGridCell(
-			t.x,
-			t.y,
-			params.roomWidth,
-			params.roomDepth,
-		);
+		const pos = mapTargetToGridCell(t.x, t.y, params.origin);
 		if (!pos) {
 			state.targetPrev[i] = null;
 			state.targetGateCount[i] = 0;

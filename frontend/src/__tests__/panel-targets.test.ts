@@ -2,7 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EPPGridPanel } from "../eppgrid-panel.js";
 import "../eppgrid-panel.js";
 import { mapTargetToGridCell, mapTargetToPercent } from "../lib/coordinates.js";
-import { GRID_CELL_COUNT, getRawRoomBounds } from "../lib/grid.js";
+import {
+	defaultOrigin,
+	GRID_CELL_COUNT,
+	getRawRoomBounds,
+} from "../lib/grid.js";
 import { applyPerspective, getInversePerspective } from "../lib/perspective.js";
 import { getSensorRoomPosition } from "../lib/room-geometry.js";
 
@@ -383,7 +387,7 @@ describe("mapTargetToPercent (lib/coordinates)", () => {
 
 describe("mapTargetToGridCell (lib/coordinates)", () => {
 	it("maps target position to grid cell", () => {
-		const result = mapTargetToGridCell(3000, 3000, 6000, 6000);
+		const result = mapTargetToGridCell(3000, 3000, defaultOrigin(6000));
 		expect(result).not.toBeNull();
 		expect(result!.col).toBeGreaterThan(0);
 		expect(result!.row).toBeGreaterThan(0);

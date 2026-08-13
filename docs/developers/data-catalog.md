@@ -632,7 +632,13 @@ on delete (`room_width = 0`), then calls `async_update_zone_entities` to
 enable/disable zone entities accordingly.
 
 **Request:**
-`{ "type": "eppgrid/set_setup", "mac": str, "perspective": float[8], "room_width": float, "room_depth": float }`
+`{ "type": "eppgrid/set_setup", "mac": str, "perspective": float[8], "room_width": float, "room_depth": float, "corners"?: {"x": float, "y": float}[4] }`
+
+`corners` is the four sensor-space points the user walked to during calibration
+— the same points the perspective matrix was solved from. It is optional (absent
+for calibrations predating it) and is stored, not pushed: the panel draws them
+as the walked-quad outline so extrapolation distance is visible, and keeping
+them allows re-solving without re-walking the room.
 
 ### `set_room_layout`
 
@@ -643,7 +649,22 @@ are named `"Zone {name}"` (e.g. `"Zone Armchair"`), target count entities
 `"Zone Rest of Room Target Count"`.
 
 **Request:**
-`{ "type": "eppgrid/set_room_layout", "mac": str, "grid_bytes": int[400], "zone_slots": ZoneSlot[8], "furniture": FurnitureItem[] }`
+`{ "type": "eppgrid/set_room_layout", "mac": str, "grid_bytes": int[400], "zone_slots": ZoneSlot[8], "furniture": FurnitureItem[], "origin"?: {"col": int, "row": int} }`
+
+`origin` anchors the 20×20 cell canvas to calibration space: it names the cell
+that sits at calibration-space (0, 0), so cell `(col, row)`'s centre is at
+`((col - origin.col + 0.5) * 300, (row - origin.row + 0.5) * 300)` mm. It is
+stored as whole cells because every reachable origin is an exact multiple of the
+300 mm cell; the device contract is millimetres, so the push converts
+(`origin_x = -origin.col * 300`, `origin_y = -origin.row * 300` — both negative
+for a room extended left of, or toward, the sensor).
+
+The field is optional and unmigrated: when it is absent the backend falls back
+to the pre-0.95 derivation (`col` centred from `room_width`, `row` 0), which
+reproduces the old layout exactly. It is what makes the room extendable in every
+direction after calibration — `room_width` / `room_depth` no longer participate
+in the coordinate mapping at all, and only seed the initial room rectangle and
+flag calibration validity.
 
 `grid_bytes` must contain exactly `GRID_COLS * GRID_ROWS` (400) entries —
 firmware rejects partial grids, so the schema does too. Each `furniture` item is
@@ -1160,8 +1181,8 @@ compiled it out."
 ```python
 {
     "AA:BB:CC:DD:EE:FF": {
-        "calibration": {"perspective": [8 floats], "room_width": float, "room_depth": float},
-        "room_layout": {"grid_bytes": [400 ints], "zone_slots": ZoneSlot[8], "furniture": [...]},
+        "calibration": {"perspective": [8 floats], "room_width": float, "room_depth": float, "corners": [4 {"x","y"}]},
+        "room_layout": {"grid_bytes": [400 ints], "zone_slots": ZoneSlot[8], "furniture": [...], "origin": {"col": int, "row": int}},
         "env_calibration": {"temperature_offset": float, "humidity_offset": float, "illuminance_offset": float},
         "motion_timeout": {"timeout": float},
         "tracking": {"max_range": float},
@@ -1176,6 +1197,13 @@ shape as the `set_room_layout` wire payload: slot 0 holds zone 0 (always
 present), slots 1-7 hold named zones or `null`. This is the 0.94.0-or-newer
 storage format; layouts written by 0.93.x (with top-level `room_*` fields) are
 not migrated and must be re-applied once after upgrade.
+
+`room_layout.origin` and `calibration.corners` are both optional and both absent
+on installs that predate them; each has a documented fallback (the derived
+origin above, and no walked-quad outline), so neither needs a migration. Saved
+configurations carry no origin — a restore assumes the template used the default
+derived anchor and translates furniture by the difference against the live
+device's actual origin.
 
 Saved configurations are stored separately in `EPPGridStore.configurations`
 using a matching shape:

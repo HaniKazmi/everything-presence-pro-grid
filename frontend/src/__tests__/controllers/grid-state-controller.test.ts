@@ -15,6 +15,7 @@ import {
 	cellOverlay,
 	cellSetOverlay,
 	cellZone,
+	defaultOrigin,
 	GRID_CELL_COUNT,
 	GRID_COLS,
 	getRoomBounds,
@@ -62,6 +63,7 @@ function mockHost(overrides: Record<string, any> = {}) {
 		_grid: new Uint8Array(GRID_CELL_COUNT),
 		_roomWidth: 3000,
 		_roomDepth: 3000,
+		_origin: defaultOrigin(3000),
 		_activeZone: null as number | null,
 		_isPainting: false,
 		_frozenBounds: null as any,
@@ -1214,6 +1216,11 @@ describe("GridStateController", () => {
 			host._grid[1 * GRID_COLS + 6] = CELL_ROOM_BIT;
 			host._roomWidth = 5000;
 			host._roomDepth = 3000;
+			// origin no longer derives from roomWidth automatically (they're
+			// independent state now — see lib/grid.ts's GridOrigin) — set it to
+			// match, exactly as loadConfiguration's own defaultOrigin(cfg.roomWidth)
+			// fallback would for a device that had never painted a custom origin.
+			host._origin = defaultOrigin(5000);
 
 			// Backup: roomWidth=3000 (10 cols), inside-room cells at rows 0-1 cols 5-6 (same minCol),
 			// furniture at (1200, 0).

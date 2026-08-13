@@ -38,13 +38,16 @@ import {
 	CELL_OVERLAY_SUPPRESS,
 	cellIsInside,
 	cellSetOverlay,
+	defaultOrigin,
 	GRID_CELL_COUNT,
+	type GridOrigin,
 	getRoomBounds,
 	initGridFromRoom,
 	MAX_RANGE,
 	type OverlayMode,
 } from "./lib/grid.js";
 import { getHelpUrl, type PanelTab } from "./lib/help-url.js";
+import { applyPerspective } from "./lib/perspective.js";
 import {
 	autoDetectionRange,
 	boundsToRoomMm,
@@ -60,8 +63,10 @@ import {
 	SETTINGS_FIELD_MAP,
 } from "./lib/settings-defaults.js";
 import {
+	isUnreachableHintDismissed,
 	persistHeatmapEnabled,
 	persistSelectedMac,
+	persistUnreachableHintDismissed,
 	readHeatmapEnabled,
 } from "./lib/storage.js";
 import { tablistKeydownIndex } from "./lib/tablist-nav.js";
@@ -95,7 +100,7 @@ import {
 	headerStyles,
 	saveCancelBarStyles,
 } from "./styles.js";
-import type { DeviceInfo, RawTarget, Target } from "./types.js";
+import type { DeviceInfo, RawTarget, Target, WizardCorner } from "./types.js";
 import { tokens } from "./ui/tokens.js";
 
 // ZoneSlots / INITIAL_ZONE_SLOTS moved to lib/zone-defaults.ts so the
@@ -1048,11 +1053,21 @@ export class EPPGridPanel extends LitElement {
 		typeof location !== "undefined" ? location.hash : "",
 	).view;
 	@state() private _openAccordions: Set<string> = new Set();
+	// Shown the first time this session a paint stroke touches a cell out of
+	// the sensor's reach; dismissing it persists via localStorage (see
+	// lib/storage.ts) so it doesn't reappear on a later visit.
+	@state() private _showUnreachableHint = false;
 
 	// Perspective transform state (client-side, set after corner marking)
 	@state() _perspective: number[] | null = null;
 	@state() _roomWidth = 0; // mm
 	@state() _roomDepth = 0; // mm
+	// Grid-cell anchor: where calibration-space (0,0) — the walked
+	// rectangle's front-left corner — falls on the fixed 20x20 canvas.
+	@state() _origin: GridOrigin = defaultOrigin(0);
+	// The 4 wizard corners the perspective was solved from, display-only
+	// (drawing the walked quad on the grid); null when never saved.
+	@state() _calibrationCorners: WizardCorner[] | null = null;
 
 	// Device session + target subscriptions (delegated to _deviceCtrl)
 
@@ -1100,7 +1115,7 @@ export class EPPGridPanel extends LitElement {
 			// Paste clamps to the PHYSICAL room bounds (drag clamps to the
 			// FOV-aware visible bounds) — a paste must not silently relocate
 			// furniture that legitimately sits in an out-of-FOV corner.
-			const mm = boundsToRoomMm(this._getRoomBounds(), this._roomWidth);
+			const mm = boundsToRoomMm(this._getRoomBounds(), this._origin);
 			const offset = 300; // 1 cell offset so paste is visible
 			const newItem: FurnitureItem = {
 				...cb,
@@ -1766,10 +1781,12 @@ export class EPPGridPanel extends LitElement {
 		this._perspective = parsed.calibration.perspective;
 		this._roomWidth = parsed.calibration.roomWidth;
 		this._roomDepth = parsed.calibration.roomDepth;
+		this._calibrationCorners = parsed.calibration.corners;
 
 		// Apply layout
 		this._furniture = parsed.furniture;
 		this._grid = parsed.grid;
+		this._origin = parsed.origin;
 		this._zoneConfigs = [
 			parsed.zone0,
 			...parsed.zoneConfigs,
@@ -1833,6 +1850,16 @@ export class EPPGridPanel extends LitElement {
 
 	private _onCellMouseUp(): void {
 		this._gridCtrl.onCellMouseUp();
+	}
+
+	private _onUnreachablePaint(): void {
+		if (this._showUnreachableHint || isUnreachableHintDismissed()) return;
+		this._showUnreachableHint = true;
+	}
+
+	private _dismissUnreachableHint(): void {
+		this._showUnreachableHint = false;
+		persistUnreachableHintDismissed();
 	}
 
 	// -- Zone management --
@@ -1929,7 +1956,7 @@ export class EPPGridPanel extends LitElement {
 		return getRoomBounds(this._grid);
 	}
 
-	/** Bounds excluding out-of-FOV cells — used by the editor/controller. */
+	/** Padded bounds of every inside-room cell — used by the editor/controller. */
 	_getVisibleRoomBounds(): {
 		minCol: number;
 		maxCol: number;
@@ -1939,7 +1966,7 @@ export class EPPGridPanel extends LitElement {
 		return getVisibleRoomBounds(
 			this._grid,
 			this._getSensorFov(),
-			this._roomWidth,
+			this._origin,
 			this._editorMaxRangeMm(),
 		);
 	}
@@ -2207,7 +2234,9 @@ export class EPPGridPanel extends LitElement {
 
 	/** Initialize grid from room dimensions after wizard finishes */
 	private _initGridFromRoom(): void {
-		this._grid = initGridFromRoom(this._roomWidth, this._roomDepth);
+		const { grid, origin } = initGridFromRoom(this._roomWidth, this._roomDepth);
+		this._grid = grid;
+		this._origin = origin;
 	}
 
 	// -- Coordinate mapping (perspective transform) --
@@ -2302,6 +2331,28 @@ export class EPPGridPanel extends LitElement {
       font-size: 13px;
       color: var(--secondary-text-color, #757575);
       margin: 0;
+    }
+
+    .unreachable-hint {
+      display: flex;
+      align-items: center;
+      gap: var(--epp-space-2, 8px);
+      margin: 0 0 var(--epp-space-3, 12px);
+      padding: var(--epp-space-2, 8px) var(--epp-space-3, 12px);
+      border: 1px solid var(--epp-border, #e0e0e0);
+      border-radius: var(--epp-radius-md, 10px);
+      background: var(--epp-surface-2, #f5f5f5);
+      color: var(--epp-text, #212121);
+      font-size: var(--epp-font-base, 14px);
+    }
+
+    .unreachable-hint > ha-icon {
+      flex: 0 0 auto;
+      color: var(--epp-accent, #03a9f4);
+    }
+
+    .unreachable-hint .message {
+      flex: 1;
     }
 
     .loading-container {
@@ -2980,7 +3031,7 @@ export class EPPGridPanel extends LitElement {
 		// currentTarget is only valid during synchronous dispatch — capture it
 		// before the first await.
 		const wizard = e.currentTarget as EppWizard;
-		const { perspective, roomWidth, roomDepth } = e.detail;
+		const { perspective, roomWidth, roomDepth, corners } = e.detail;
 		try {
 			await this.hass.callWS({
 				type: "eppgrid/set_setup",
@@ -2988,6 +3039,7 @@ export class EPPGridPanel extends LitElement {
 				perspective,
 				room_width: roomWidth,
 				room_depth: roomDepth,
+				corners,
 			});
 		} catch (err) {
 			console.error("Failed to save calibration", err);
@@ -2997,6 +3049,7 @@ export class EPPGridPanel extends LitElement {
 		this._perspective = perspective;
 		this._roomWidth = roomWidth;
 		this._roomDepth = roomDepth;
+		this._calibrationCorners = corners;
 		this._initGridFromRoom();
 		// Furniture is anchored to the old room dimensions/footprint; clear it
 		// so the user re-places it under the new calibration.
@@ -3017,6 +3070,8 @@ export class EPPGridPanel extends LitElement {
 		this._perspective = null;
 		this._roomWidth = 0;
 		this._roomDepth = 0;
+		this._origin = defaultOrigin(0);
+		this._calibrationCorners = null;
 		this._grid = new Uint8Array(GRID_CELL_COUNT);
 		this._zoneConfigs = INITIAL_ZONE_SLOTS;
 		this._furniture = [];
@@ -3294,6 +3349,21 @@ export class EPPGridPanel extends LitElement {
 			: toggle;
 	}
 
+	private _renderUnreachableHint() {
+		if (!this._showUnreachableHint) return nothing;
+		return html`
+			<div class="unreachable-hint" role="status">
+				<ha-icon icon="mdi:radar"></ha-icon>
+				<span class="message">${this._localize("grid.unreachable_hint")}</span>
+				<epp-icon-button
+					icon="mdi:close"
+					.label=${this._localize("grid.unreachable_hint_dismiss")}
+					@click=${() => this._dismissUnreachableHint()}
+				></epp-icon-button>
+			</div>
+		`;
+	}
+
 	private _renderLiveGrid() {
 		// Pure render: last-in-room-position tracking for the pending-target
 		// display lives in TargetController.handleTargetData (per data frame),
@@ -3306,6 +3376,7 @@ export class EPPGridPanel extends LitElement {
 				.targets=${this._targets}
 				.roomWidth=${this._roomWidth}
 				.roomDepth=${this._roomDepth}
+				.origin=${this._origin}
 				.perspective=${this._perspective}
 				.furniture=${this._furniture}
 				.selectedFurnitureId=${this._selectedFurnitureId}
@@ -3374,9 +3445,15 @@ export class EPPGridPanel extends LitElement {
 	}
 
 	// Wraps the shared bounds-checked helper; keeps the -1 sentinel the
-	// panel's callers test with `idx >= 0` / `idx < 0`.
+	// panel's callers test with `idx >= 0` / `idx < 0`. Gated on _perspective
+	// (not just passing _origin, which is always a real value) because
+	// mapTargetToGridCell's null-origin contract is what signals "no
+	// calibration yet" — uncalibrated must fail closed, not map against
+	// _origin's uncalibrated default as though it meant something.
 	private _targetCellIndex(x: number, y: number): number {
-		const pos = mapTargetToGridCell(x, y, this._roomWidth, this._roomDepth);
+		const pos = this._perspective
+			? mapTargetToGridCell(x, y, this._origin)
+			: null;
 		if (!pos) return -1;
 		return targetCellIndex(pos) ?? -1;
 	}
@@ -3568,6 +3645,22 @@ export class EPPGridPanel extends LitElement {
 			this._roomDepth,
 			this._perspective,
 			this._grid,
+			this._origin,
+		);
+	}
+
+	/**
+	 * The 4 walked corners in calibration-space mm (perspective already
+	 * applied), for `<epp-grid>`'s walked-quad outline. Corners are stored in
+	 * sensor space (what the wizard captured); the transform has to be
+	 * applied here rather than once at save time because it's a display
+	 * concern, not calibration data.
+	 */
+	private _walkedQuadPoints(): { x: number; y: number }[] | null {
+		if (!this._perspective || !this._calibrationCorners) return null;
+		const perspective = this._perspective;
+		return this._calibrationCorners.map((c) =>
+			applyPerspective(perspective, c.raw_x, c.raw_y),
 		);
 	}
 
@@ -3596,6 +3689,7 @@ export class EPPGridPanel extends LitElement {
           .perspective=${this._perspective}
           .roomWidth=${this._roomWidth}
           .roomDepth=${this._roomDepth}
+          .origin=${this._origin}
           .grid=${this._grid}
           .saving=${this._saving}
           .dirty=${this._dirty}
@@ -3684,6 +3778,8 @@ export class EPPGridPanel extends LitElement {
                 .targets=${editorTargets}
                 .roomWidth=${this._roomWidth}
                 .roomDepth=${this._roomDepth}
+                .origin=${this._origin}
+                .walkedQuad=${this._walkedQuadPoints()}
                 .perspective=${this._perspective}
                 .furniture=${this._furniture}
                 .selectedFurnitureId=${this._selectedFurnitureId}
@@ -3707,6 +3803,7 @@ export class EPPGridPanel extends LitElement {
 									else if (action === "enter") this._onCellMouseEnter(index);
 									else if (action === "up") this._onCellMouseUp();
 								}}
+                @unreachable-paint=${() => this._onUnreachablePaint()}
                 @furniture-select=${(e: CustomEvent) => {
 									this._selectedFurnitureId = e.detail;
 								}}
@@ -3776,6 +3873,7 @@ export class EPPGridPanel extends LitElement {
         ${this._renderHeader()}
         <div class="editor-shell" @focusin=${this._onEditorFocusIn} @focusout=${this._onEditorFocusOut}>
           <div class="grid-column">
+            ${this._renderUnreachableHint()}
             <div class="grid-container" @click=${onGridContainerClick}>
               ${gridTemplate}
             </div>

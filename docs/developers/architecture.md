@@ -671,7 +671,11 @@ compose `<epp-grid>` with the appropriate sidebars.
 
 **View / sub-view components:**
 
-- `<epp-wizard>` — calibration flow (guide, 4-corner capture, perspective solve)
+- `<epp-wizard>` — calibration flow (guide, 4-corner capture, perspective
+    solve). The four walked points are saved alongside the solved matrix and
+    drawn back on the grid as a dashed outline: a homography is exact only at
+    its measured points, so the outline shows how far the painted room has been
+    extrapolated beyond what was actually measured
 - `<epp-flasher-view>` — USB flash + WiFi provisioning UI
 - `<epp-settings-view>` — accordion panels for detection ranges, reporting, env
     offsets, LED/relay control, log levels, entity toggles
@@ -681,7 +685,8 @@ compose `<epp-grid>` with the appropriate sidebars.
     cell per non-zero grid cell, coloured via the fixed `heatCellColor` ramp,
     plus live per-target movement-trail polylines (`trails`, frontend-only,
     ephemeral — the last ~60 positions per target slot, unrelated to the
-    firmware-persisted heatmap data)
+    firmware-persisted heatmap data), and the dashed `walkedQuad` outline of the
+    four calibration points
 - `<epp-live-sidebar>` — presence/zone/environment sensor display
 - `<epp-zone-sidebar>` — zone list, type controls, add/remove
 - `<epp-overlay-sidebar>` — entry-point / interference / suppress paint controls
@@ -820,18 +825,35 @@ background, 1–7=named zones); bits 4–5 hold a 4-state overlay field
 `cellSetZone`, room-bounds calculation, and grid initialization from room
 dimensions. Constants: `GRID_COLS=20`, `GRID_ROWS=20`, `GRID_CELL_MM=300`.
 
-**coordinates.ts** — `mapTargetToGridCell(x, y, roomWidth, roomDepth)` maps
-room-space coordinates to fractional grid cell position (room centered
-horizontally). `rawToFovPct()` maps raw sensor coords to FOV percentages for the
+`GridOrigin` (`{col, row}`) is the anchor for the whole cell↔mm conversion — the
+cell sitting at calibration-space (0, 0), stored per device rather than derived,
+so the painted room can be extended in any direction (including toward the
+sensor) without moving any already-painted cell. `cellCenterMm` is the single
+source of that conversion; `defaultOrigin(roomWidth)` reproduces the pre-0.95
+derived anchor for layouts stored without one, and `initGridFromRoom` seeds the
+first room rectangle with a free ring around it so all four directions are
+immediately paintable. `recentreGrid(grid, origin)` rebalances a room that has
+been painted flush against a canvas edge into free space on the opposite side,
+moving the origin with it; it returns the same references when there is nothing
+to shift, which is how callers detect a real shift (the device's heatmap is
+indexed by cell position and must be reset).
+
+**coordinates.ts** — `mapTargetToGridCell(x, y, origin)` maps room-space
+coordinates to fractional grid cell position, relative to the stored grid
+origin. `rawToFovPct()` maps raw sensor coords to FOV percentages for the
 wizard. `getSmoothedValue()` provides 1-second rolling median for capture
 smoothing.
 
 **room-geometry.ts** — `computeSensorFov(perspective)` derives sensor position
 and look-direction in room-space from the perspective transform.
-`isCellInSensorRange(col, row, fov, roomWidth, maxRangeMm)` distinguishes cells
+`isCellInSensorRange(col, row, fov, origin, maxRangeMm)` distinguishes cells
 outside the 120° FOV cone from cells beyond the configured max range —
-`<epp-grid>` darkens the former and cross-hatches the latter, and both block
-painting. `autoDetectionRange()` computes range from the furthest room cell.
+`<epp-grid>` darkens the former and cross-hatches the latter. Both states are
+**informational only**: every cell takes paint regardless, so a room can include
+corners the sensor cannot currently see (the first such stroke shows a one-time
+hint that presence there needs Max distance raised). `autoDetectionRange()`
+computes range from the furthest room cell, so extending the room raises the
+Auto range on its own.
 
 **zone-defaults.ts** — `Zone0Config` (zone 0 settings: type + timing) and
 `ZoneConfig` (named zones: `Zone0Config` + name + color) interfaces.

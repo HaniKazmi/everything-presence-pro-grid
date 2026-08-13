@@ -59,6 +59,10 @@ function mockHost() {
 		_grid: new Uint8Array(GRID_CELL_COUNT),
 		_roomWidth: 6000,
 		_roomDepth: 6000,
+		// 6000mm room -> defaultOrigin(6000) = {col: 0, row: 0}. Matches the
+		// comment below: with no offset, a raw target at (x,y) lands in cell
+		// (x/300, y/300).
+		_origin: { col: 0, row: 0 },
 		// Identity perspective: raw sensor coords pass straight through to
 		// room-space mm, so a raw target at (x,y) lands in cell (x/300, y/300).
 		_perspective: [1, 0, 0, 0, 1, 0, 0, 0] as number[] | null,

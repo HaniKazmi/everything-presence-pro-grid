@@ -1,6 +1,7 @@
 import { mapTargetToGridCell, targetCellIndex } from "./coordinates.js";
 import type { FurnitureItem } from "./furniture.js";
 import { furnitureContrast } from "./furniture-contrast.js";
+import type { GridOrigin } from "./grid.js";
 
 /** The CSS colour + halo to apply to one furniture item. */
 export type FurnitureItemTone = { color: string; halo: string };
@@ -11,8 +12,7 @@ export type FurnitureItemTone = { color: string; halo: string };
  *  off-grid or unreadable are omitted (they keep the default grey). */
 export function computeFurnitureTones(
 	furniture: FurnitureItem[],
-	roomWidth: number,
-	roomDepth: number,
+	origin: GridOrigin,
 	readCellRgb: (idx: number) => [number, number, number] | null,
 ): Map<string, FurnitureItemTone> {
 	const tones = new Map<string, FurnitureItemTone>();
@@ -20,8 +20,7 @@ export function computeFurnitureTones(
 		const pos = mapTargetToGridCell(
 			item.x + item.width / 2,
 			item.y + item.height / 2,
-			roomWidth,
-			roomDepth,
+			origin,
 		);
 		if (!pos) continue;
 		const idx = targetCellIndex(pos);

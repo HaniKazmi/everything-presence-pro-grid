@@ -39,6 +39,31 @@ either.
     **inside** cells. Imagine a column in the middle of the room: it's effectively
     outside the room, even though the room wraps around it.
 
+### Growing the room after calibration
+
+The room starts out as the rectangle you walked during
+[calibration](calibration.md), but it isn't fixed there. Painting the Room zone
+grows it one cell at a time in **any** direction, including back toward the
+sensor wall — so you can walk a small, convenient rectangle and then shape the
+room around furniture, alcoves and non-rectangular walls afterwards. Cells you
+have already painted keep their real-world positions, so zones and furniture
+don't move when you extend.
+
+Two limits are worth knowing:
+
+- **The canvas is 6 m × 6 m.** That's 20 × 20 cells of 300 mm, fixed in the
+    firmware. If the room runs out of canvas on one edge while there's spare
+    space on the opposite edge, the panel quietly slides everything over on the
+    next Apply to make room. That shift resets the [heatmap](heatmap.md), since
+    its history is recorded per cell.
+- **Painting a cell doesn't make the sensor see it.** Cells the sensor can't
+    currently reach are still drawn shaded (outside its 120° field of view) or
+    cross-hatched (past the configured Max distance), and you can paint them
+    anyway — but for presence to be reported there, raise **Max distance** in
+    [Settings](settings/detection-ranges.md), or leave it on Auto, which follows
+    the painted room by itself. Nothing can be done about the field-of-view cone
+    short of moving the sensor.
+
 ## Creating and painting a named zone
 
 Once calibration is done and the room boundary looks right, add your first named

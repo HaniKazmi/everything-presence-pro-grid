@@ -29,6 +29,7 @@ import {
 	cellIsInside,
 	cellZone,
 	computeAlignmentOffset,
+	defaultOrigin,
 	GRID_CELL_COUNT,
 	GRID_CELL_MM,
 	getRoomBounds,
@@ -38,7 +39,7 @@ import {
 	NUM_ZONE_SLOTS,
 	OVERLAY_MODE_TO_KIND,
 	type OverlayMode,
-	roomStartCol,
+	recentreGrid,
 } from "../lib/grid.js";
 import { autoDetectionRange, boundsToRoomMm } from "../lib/room-geometry.js";
 import {
@@ -254,10 +255,12 @@ export class GridStateController implements ReactiveController {
 	}
 
 	initGridFromRoom(): void {
-		this.host._grid = initGridFromRoom(
+		const { grid, origin } = initGridFromRoom(
 			this.host._roomWidth,
 			this.host._roomDepth,
 		);
+		this.host._grid = grid;
+		this.host._origin = origin;
 		this.host._zoneEngineGridChanged();
 	}
 
@@ -516,11 +519,14 @@ export class GridStateController implements ReactiveController {
 			const item = (this.host._furniture as FurnitureItem[]).find(
 				(f) => f.id === ds.id,
 			);
-			// Clamp to the FOV-aware visible bounds (not the physical room
-			// bounds) so a drag can't park furniture in hidden cells.
+			// Clamp to the room's rendered bounds so a drag can't park furniture
+			// off-grid. Every inside-room cell renders now, cone-blocked or not
+			// (see room-geometry.ts's visibleCellBounds), so this is no longer
+			// narrower than the physical room bounds — kept as the FOV-aware
+			// call for parity with the render window it's dragging inside of.
 			const mm = boundsToRoomMm(
 				this.host._getVisibleRoomBounds(),
-				this.host._roomWidth,
+				this.host._origin,
 			);
 			const pos = clampFurnitureMove(
 				ds.origX,
@@ -697,6 +703,7 @@ export class GridStateController implements ReactiveController {
 			zoneConfigs: this.host._zoneConfigs,
 			roomWidth: this.host._roomWidth,
 			roomDepth: this.host._roomDepth,
+			origin: this.host._origin,
 			furniture: this.host._furniture,
 			showConfigurationRestore: this.host._showConfigurationRestore,
 			dirty: this.host._dirty,
@@ -719,24 +726,31 @@ export class GridStateController implements ReactiveController {
 		if (!currentHasRoom) {
 			this.host._roomWidth = cfg.roomWidth;
 			this.host._roomDepth = cfg.roomDepth;
+			// The grid AND furniture both come from the template verbatim
+			// (alignTemplateGrid's empty-current fallback above), so the live
+			// origin must adopt the template's own assumed anchor — saved
+			// configurations predate the origin field and always assume the
+			// default centered-on-row-0 placement.
+			this.host._origin = defaultOrigin(cfg.roomWidth);
 			this.host._furniture = (cfg.furniture || []).map((f: any) => ({
 				...f,
 			}));
 		} else {
 			// Translate furniture by the same cell offset zones got, plus a
-			// dim-correction for the assumed-centered render anchor. See
-			// epp-furniture-overlay.ts: furniture x is mm from startCol, which
-			// depends on roomWidth.
+			// correction for the difference between the template's assumed
+			// anchor (it predates the origin field) and the live device's
+			// actual one — furniture x/y are calibration-space mm, which
+			// `boundsToRoomMm`/`cellCenterMm` read relative to the origin.
 			const { dr, dc } = computeAlignmentOffset(
 				templateGrid,
 				this.host._grid,
 				templateHasRoom,
 				currentHasRoom,
 			);
-			const startColB = roomStartCol(cfg.roomWidth);
-			const startColC = roomStartCol(this.host._roomWidth);
-			const dxMm = (dc + startColB - startColC) * GRID_CELL_MM;
-			const dyMm = dr * GRID_CELL_MM;
+			const originB = defaultOrigin(cfg.roomWidth);
+			const originC = this.host._origin;
+			const dxMm = (dc + originB.col - originC.col) * GRID_CELL_MM;
+			const dyMm = (dr + originB.row - originC.row) * GRID_CELL_MM;
 			this.host._furniture = (cfg.furniture || []).map((f: any) => ({
 				...f,
 				x: f.x + dxMm,
@@ -816,6 +830,7 @@ export class GridStateController implements ReactiveController {
 				this.host._zoneConfigs = snapshot.zoneConfigs;
 				this.host._roomWidth = snapshot.roomWidth;
 				this.host._roomDepth = snapshot.roomDepth;
+				this.host._origin = snapshot.origin;
 				this.host._furniture = snapshot.furniture;
 				this.host._showConfigurationRestore = snapshot.showConfigurationRestore;
 				this.host._dirty = snapshot.dirty;
@@ -843,6 +858,25 @@ export class GridStateController implements ReactiveController {
 	// =====================================================================
 
 	async applyLayout(): Promise<void> {
+		// Rebalance a room that's drifted flush against a canvas edge before
+		// anything below reads _grid/_origin, so the zone counts, furniture
+		// filtering and the payload itself all agree with what's about to
+		// render. A shift changes origin_x/origin_y in the pushed grid blob,
+		// which the firmware's did_grid_change check already treats as a
+		// grid change — it resets the heatmap itself (epp_component.cpp's
+		// set_grid), so nothing extra is needed here for that.
+		const recentred = recentreGrid(this.host._grid, this.host._origin);
+		if (recentred.grid !== this.host._grid) {
+			this.host._grid = recentred.grid;
+			this.host._origin = recentred.origin;
+			// Every cell moved to a new index — per-target continuity/dismiss
+			// state is now stale (same reason applyPaintToCell calls this on
+			// every manual edit), and a target frame can arrive mid-save
+			// (this method awaits below) before applyLayout's own end-of-save
+			// reset runs.
+			this.host._zoneEngineGridChanged();
+		}
+
 		// Build pruned zone slots locally (don't commit until after WS save).
 		// Pre-fix this committed in place before the await; a WS failure left
 		// the panel claiming the prune happened while the device still had
@@ -872,7 +906,7 @@ export class GridStateController implements ReactiveController {
 		const bounds = getRoomBounds(this.host._grid);
 		let filteredFurniture = this.host._furniture as FurnitureItem[];
 		if (bounds.minCol <= bounds.maxCol && bounds.minRow <= bounds.maxRow) {
-			const mm = boundsToRoomMm(bounds, this.host._roomWidth);
+			const mm = boundsToRoomMm(bounds, this.host._origin);
 			filteredFurniture = filteredFurniture.filter(
 				(f) => !isFurnitureOutsideGrid(f, mm.minX, mm.maxX, mm.minY, mm.maxY),
 			);
@@ -894,6 +928,7 @@ export class GridStateController implements ReactiveController {
 				grid_bytes: Array.from(gridAtSave),
 				zone_slots: prunedSlots.map((z, idx) => serializeSlot(z, idx)),
 				furniture: filteredFurniture.map(serializeFurniture),
+				origin: this.host._origin,
 			});
 			// Save settings after layout — only needed when auto distances
 			// may have changed; manual distances don't change with layout.
@@ -903,6 +938,7 @@ export class GridStateController implements ReactiveController {
 					this.host._roomDepth,
 					this.host._perspective,
 					this.host._grid,
+					this.host._origin,
 				);
 				const targetMaxDefault = SETTINGS_DEFAULTS.target_max_distance;
 				const staticMaxDefault = SETTINGS_DEFAULTS.static_max_distance;

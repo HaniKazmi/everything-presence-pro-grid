@@ -11,9 +11,11 @@ calibrated, targets sit where they actually are in the room.
 
 - **Device running Everything Presence Pro Grid firmware and visible in the
     panel.** See [Flashing firmware](flashing-firmware.md) if not.
-- **A clear view of each of the four corners of the room.** You need to be able
-    to stand at each one, or close to it. The wizard has an option for corners
-    you can't reach.
+- **Space to walk a rectangle.** You do *not* have to reach the actual corners
+    of the room. Walk the largest rectangle you comfortably can — that is what
+    establishes the mapping — and grow the room out to the real walls afterwards
+    by painting cells in the [Detection zones](detection-zones.md) editor. The
+    wizard also has offset fields for a corner you can nearly reach.
 - **Only one person in the room.** The wizard picks up a single target and
     records its position.
 
@@ -26,9 +28,17 @@ calibrated, targets sit where they actually are in the room.
 
 !!! tip
 
-    If your room isn't rectangular, superimpose a rectangular shape onto the room
-    for calibration purposes. You can always add or remove room cells from the grid
-    later on.
+    If your room isn't rectangular, or furniture blocks the corners, walk whatever
+    rectangle you can and fix the shape afterwards — you can add or remove room
+    cells in any direction later, and the cells you already have keep their
+    real-world positions when you do.
+
+    Walk as big a rectangle as you comfortably can, though. The mapping is exact at
+    the four points you marked and drifts the further out it has to extrapolate, so
+    a 1 m box in the middle of a 5 m room will put targets visibly wrong at the
+    walls. After saving, the four points you walked are drawn on the grid as a
+    dashed outline so you can see how far the room extends beyond what was actually
+    measured.
 
 ## Running the wizard
 
@@ -54,7 +64,8 @@ it can be anywhere). Skim the instructions, then click **Start calibration**.
 ### 2. Mark each corner in order
 
 The 4 corners are labelled Front-left, Front-right, Back-right, Back-left, but
-it is up to you to decide which wall is Front and which is Back.
+it is up to you to decide which wall is Front and which is Back — and the four
+points only have to form a rectangle, not necessarily the room's own corners.
 
 For each of corners 1 through 4:
 
@@ -95,7 +106,8 @@ After saving, it takes you back to the **Live overview** screen where you can
 check that:
 
 - **Walls line up:** The edges of the grid should follow the visible edges of
-    your room's floor plan.
+    your room's floor plan — or, if you deliberately walked a smaller rectangle,
+    that the dashed outline sits where you actually walked.
 - **A real target tracks correctly:** Walk a short path along a wall and check
     that the marker stays close to the grid edge.
 

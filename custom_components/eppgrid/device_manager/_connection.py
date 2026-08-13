@@ -480,17 +480,30 @@ class DeviceConnection:
             service = self._services.get("epp_set_grid")
             if service:
                 grid_b64 = base64.b64encode(bytes(grid_bytes)).decode("ascii")
-                # Compute origin from grid dimensions (room centered in grid)
-                room_width = cal.get("room_width", 6000.0)
-                room_cols = max(1, -(-int(room_width) // GRID_CELL_SIZE_MM))
-                start_col = (GRID_COLS - room_cols) // 2
-                origin_x = -start_col * GRID_CELL_SIZE_MM
+                origin = layout.get("origin")
+                if origin is not None:
+                    # Stored in whole cells (see set_room_layout's schema) —
+                    # convert to the firmware's mm contract here, at the one
+                    # place that speaks to the device.
+                    origin_col = origin["col"]
+                    origin_row = origin["row"]
+                else:
+                    # No stored origin (calibrated before this field existed,
+                    # or never re-saved since): reproduce the historical
+                    # centered-on-row-0 placement so old installs are
+                    # unaffected.
+                    room_width = cal.get("room_width", 6000.0)
+                    room_cols = max(1, -(-int(room_width) // GRID_CELL_SIZE_MM))
+                    origin_col = (GRID_COLS - room_cols) // 2
+                    origin_row = 0
+                origin_x = -origin_col * GRID_CELL_SIZE_MM
+                origin_y = -origin_row * GRID_CELL_SIZE_MM
                 await self._client.execute_service(
                     service,
                     {
                         "grid_data": grid_b64,
                         "origin_x": float(origin_x),
-                        "origin_y": 0.0,
+                        "origin_y": float(origin_y),
                     },
                 )
                 _LOGGER.debug("Pushed grid to %s", self._host)

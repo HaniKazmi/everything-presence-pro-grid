@@ -18,6 +18,7 @@ import {
 	cellSetZone,
 	cellZone,
 	computeAlignmentOffset,
+	defaultOrigin,
 	fitCellPx,
 	GRID_CELL_COUNT,
 	GRID_COLS,
@@ -27,7 +28,7 @@ import {
 	gridHasInsideRoom,
 	initGridFromRoom,
 	MAX_ZONES,
-	roomStartCol,
+	recentreGrid,
 } from "../grid.js";
 
 describe("cellIsInside", () => {
@@ -180,7 +181,7 @@ describe("getRawRoomBounds", () => {
 describe("initGridFromRoom", () => {
 	it("creates grid with correct number of inside cells", () => {
 		// 3000mm x 1500mm = 10 cols x 5 rows = 50 cells
-		const grid = initGridFromRoom(3000, 1500);
+		const { grid } = initGridFromRoom(3000, 1500);
 		let count = 0;
 		for (let i = 0; i < GRID_CELL_COUNT; i++) {
 			if (cellIsInside(grid[i])) count++;
@@ -188,24 +189,28 @@ describe("initGridFromRoom", () => {
 		expect(count).toBe(50);
 	});
 
-	it("centers the room horizontally", () => {
-		// 1800mm = 6 cols, centered in 20-col grid → starts at col 7
-		const grid = initGridFromRoom(1800, 600);
+	it("centers the room horizontally, but only a single free row above it vertically", () => {
+		// 1800mm = 6 cols, centered in 20-col grid → starts at col 7.
+		// 600mm = 2 rows, 18 rows of vertical slack → row buffer capped at 1
+		// (not centered — see initGridFromRoom's doc comment).
+		const { grid, origin } = initGridFromRoom(1800, 600);
 		const bounds = getRawRoomBounds(grid);
 		expect(bounds.minCol).toBe(7);
 		expect(bounds.maxCol).toBe(12);
-		expect(bounds.minRow).toBe(0);
-		expect(bounds.maxRow).toBe(1);
+		expect(bounds.minRow).toBe(1);
+		expect(bounds.maxRow).toBe(2);
+		expect(origin).toEqual({ col: 7, row: 1 });
 	});
 
-	it("starts room at row 0 (sensor at front wall)", () => {
-		const grid = initGridFromRoom(6000, 6000);
+	it("falls back to row 0 when the room fills the canvas height (no slack to buffer with)", () => {
+		const { grid, origin } = initGridFromRoom(6000, 6000);
 		const bounds = getRawRoomBounds(grid);
 		expect(bounds.minRow).toBe(0);
+		expect(origin.row).toBe(0);
 	});
 
 	it("returns all-outside grid for zero dimensions", () => {
-		const grid = initGridFromRoom(0, 0);
+		const { grid } = initGridFromRoom(0, 0);
 		let count = 0;
 		for (let i = 0; i < GRID_CELL_COUNT; i++) {
 			if (cellIsInside(grid[i])) count++;
@@ -214,7 +219,7 @@ describe("initGridFromRoom", () => {
 	});
 
 	it("has correct grid size", () => {
-		const grid = initGridFromRoom(3000, 3000);
+		const { grid } = initGridFromRoom(3000, 3000);
 		expect(grid.length).toBe(GRID_CELL_COUNT);
 	});
 });
@@ -608,37 +613,146 @@ describe("alignTemplateGrid", () => {
 	});
 });
 
-describe("roomStartCol", () => {
-	it("centres a 3000mm room (10 cols) at startCol 5", () => {
-		// roomCols = ceil(3000/300) = 10; startCol = floor((20-10)/2) = 5
-		expect(roomStartCol(3000)).toBe(5);
+describe("defaultOrigin", () => {
+	it("centres a 3000mm room (10 cols) at col 5, row 0", () => {
+		// roomCols = ceil(3000/300) = 10; col = floor((20-10)/2) = 5
+		expect(defaultOrigin(3000)).toEqual({ col: 5, row: 0 });
 	});
 
 	it("rounds partial cells up before centring", () => {
-		// 3100mm → ceil(3100/300) = 11 cols; startCol = floor((20-11)/2) = 4
-		expect(roomStartCol(3100)).toBe(4);
+		// 3100mm → ceil(3100/300) = 11 cols; col = floor((20-11)/2) = 4
+		expect(defaultOrigin(3100)).toEqual({ col: 4, row: 0 });
 	});
 
-	it("returns 0 for a room spanning the full grid width", () => {
-		expect(roomStartCol(GRID_COLS * 300)).toBe(0);
+	it("returns col 0 for a room spanning the full grid width", () => {
+		expect(defaultOrigin(GRID_COLS * 300)).toEqual({ col: 0, row: 0 });
 	});
 });
 
 describe("cellCenterMm", () => {
 	it("maps the first room column's centre to x=150mm", () => {
-		// startCol = 5 for a 3000mm room; col 5 centre = (5-5+0.5)*300 = 150
-		const { x, y } = cellCenterMm(5, 0, 3000);
+		// origin.col = 5 for a 3000mm room; col 5 centre = (5-5+0.5)*300 = 150
+		const origin = defaultOrigin(3000);
+		const { x, y } = cellCenterMm(5, 0, origin);
 		expect(x).toBe(150);
 		expect(y).toBe(150);
 	});
 
-	it("maps row independent of room width (sensor at front wall)", () => {
-		expect(cellCenterMm(10, 3, 3000).y).toBe(3.5 * 300);
-		expect(cellCenterMm(10, 3, 5500).y).toBe(3.5 * 300);
+	it("maps row independent of room width when origin.row is 0", () => {
+		expect(cellCenterMm(10, 3, defaultOrigin(3000)).y).toBe(3.5 * 300);
+		expect(cellCenterMm(10, 3, defaultOrigin(5500)).y).toBe(3.5 * 300);
 	});
 
 	it("yields negative x for columns left of the room", () => {
-		expect(cellCenterMm(4, 0, 3000).x).toBe(-150);
+		expect(cellCenterMm(4, 0, defaultOrigin(3000)).x).toBe(-150);
+	});
+
+	it("offsets y by a non-zero origin.row", () => {
+		// row 3 centre with origin.row=1: (3-1+0.5)*300 = 750
+		expect(cellCenterMm(0, 3, { col: 0, row: 1 }).y).toBe(750);
+	});
+
+	it("offsets x by a non-zero origin.col", () => {
+		expect(cellCenterMm(3, 0, { col: 5, row: 0 }).x).toBe(-450);
+	});
+});
+
+describe("recentreGrid", () => {
+	/** A grid with CELL_ROOM_BIT set at every listed (col, row). */
+	function gridWithCells(cells: [number, number][]): Uint8Array {
+		const grid = new Uint8Array(GRID_CELL_COUNT);
+		for (const [col, row] of cells) grid[row * GRID_COLS + col] = CELL_ROOM_BIT;
+		return grid;
+	}
+
+	it("returns the same references for an empty grid", () => {
+		const grid = new Uint8Array(GRID_CELL_COUNT);
+		const origin = { col: 5, row: 0 };
+		const result = recentreGrid(grid, origin);
+		expect(result.grid).toBe(grid);
+		expect(result.origin).toBe(origin);
+	});
+
+	it("returns the same references when already balanced on both axes", () => {
+		// cols 9-10 (5 free each side of 0..19), row 9 (9 free each side).
+		const grid = gridWithCells([
+			[9, 9],
+			[10, 9],
+		]);
+		const origin = { col: 5, row: 0 };
+		const result = recentreGrid(grid, origin);
+		expect(result.grid).toBe(grid);
+		expect(result.origin).toBe(origin);
+	});
+
+	it("shifts right when flush against the left edge with slack on the right", () => {
+		// cols 0-4 (freeLeft=0, freeRight=20-1-4=15) → dc=floor((15-0)/2)=7.
+		// Row fixed at 9: freeTop=9, freeBottom=20-1-9=10 → dr=0 (isolates the
+		// column shift so this test asserts one axis at a time).
+		const grid = gridWithCells([
+			[0, 9],
+			[4, 9],
+		]);
+		const origin = { col: 2, row: 0 };
+		const result = recentreGrid(grid, origin);
+		expect(result.grid).not.toBe(grid);
+		expect(result.origin).toEqual({ col: 9, row: 0 });
+		const bounds = getRawRoomBounds(result.grid);
+		expect(bounds.minCol).toBe(7);
+		expect(bounds.maxCol).toBe(11);
+	});
+
+	it("shifts up when flush against the bottom, reclaiming buffer rows above (the near-sensor case)", () => {
+		// The wizard's initial buffer is only 1 row (see initGridFromRoom); a
+		// user painting deep into the room's depth eventually hits row 19 with
+		// that buffer row still sitting unused at row 0 — recentre reclaims it.
+		// Col fixed at 9: freeLeft=9, freeRight=20-1-9=10 → dc=0 (isolates the
+		// row shift).
+		const grid = gridWithCells([
+			[9, 1],
+			[9, 19],
+		]);
+		const origin = { col: 5, row: 1 };
+		const result = recentreGrid(grid, origin);
+		// freeTop=1, freeBottom=0 → dr=floor((0-1)/2)=-1 (shift up by 1)
+		expect(result.origin).toEqual({ col: 5, row: 0 });
+		const bounds = getRawRoomBounds(result.grid);
+		expect(bounds.minRow).toBe(0);
+		expect(bounds.maxRow).toBe(18);
+	});
+
+	it("never drops a painted cell", () => {
+		const grid = gridWithCells([
+			[0, 0],
+			[3, 19],
+			[19, 10],
+		]);
+		const before = grid.reduce((n, v) => n + (v !== 0 ? 1 : 0), 0);
+		const result = recentreGrid(grid, { col: 1, row: 1 });
+		const after = result.grid.reduce((n, v) => n + (v !== 0 ? 1 : 0), 0);
+		expect(after).toBe(before);
+	});
+
+	it("preserves each cell's real-world position across the shift", () => {
+		const grid = gridWithCells([[0, 5]]);
+		const origin = { col: 2, row: 0 };
+		const before = cellCenterMm(0, 5, origin);
+		const result = recentreGrid(grid, origin);
+		const bounds = getRawRoomBounds(result.grid);
+		const after = cellCenterMm(bounds.minCol, bounds.minRow, result.origin);
+		expect(after.x).toBeCloseTo(before.x, 6);
+		expect(after.y).toBeCloseTo(before.y, 6);
+	});
+
+	it("is idempotent — recentring the result again makes no further change", () => {
+		const grid = gridWithCells([
+			[0, 5],
+			[4, 5],
+		]);
+		const once = recentreGrid(grid, { col: 2, row: 0 });
+		const twice = recentreGrid(once.grid, once.origin);
+		expect(twice.grid).toBe(once.grid);
+		expect(twice.origin).toBe(once.origin);
 	});
 });
 

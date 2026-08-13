@@ -25,7 +25,9 @@ function createPanel(): EPPGridPanel {
 		connection: { subscribeMessage: vi.fn().mockResolvedValue(() => {}) },
 	};
 	const a = el as any;
-	a._grid = initGridFromRoom(3000, 4000);
+	const __aInit = initGridFromRoom(3000, 4000);
+	a._grid = __aInit.grid;
+	a._origin = __aInit.origin;
 	a._zoneConfigs = [
 		{ type: "default", trigger: 5, renew: 3, timeout: 10, handoff_timeout: 3 },
 		null,
@@ -108,7 +110,9 @@ function createSettingsView(
 	overrides?: Partial<Record<string, unknown>>,
 ): EppSettingsView {
 	const el = document.createElement("epp-settings-view") as EppSettingsView;
-	el.grid = initGridFromRoom(3000, 4000);
+	const __elInit = initGridFromRoom(3000, 4000);
+	el.grid = __elInit.grid;
+	el.origin = __elInit.origin;
 	el.perspective = [1, 0, 0, 0, 1, 0, 0, 0];
 	el.roomWidth = 3000;
 	el.roomDepth = 4000;
@@ -419,7 +423,9 @@ describe("_renderLiveGrid target rendering branches", () => {
 
 	it("renders with grid metrics (via EppGrid)", () => {
 		const el = document.createElement("epp-grid") as any;
-		el.grid = initGridFromRoom(3000, 4000);
+		const __elInit = initGridFromRoom(3000, 4000);
+		el.grid = __elInit.grid;
+		el.origin = __elInit.origin;
 		el.roomWidth = 3000;
 		el.roomDepth = 4000;
 		el.perspective = [1, 0, 0, 0, 1, 0, 0, 0];
@@ -1087,12 +1093,12 @@ describe("stopPropagation handlers in zone sidebar", () => {
 });
 
 describe("_runLocalZoneEngine target with no grid mapping", () => {
-	it("skips target when _mapTargetToGridCell returns null", () => {
+	it("skips target whose cell is off-grid (targetCellIndex returns null)", () => {
+		// The grid origin is always a valid anchor now (see lib/grid.ts's
+		// GridOrigin), so a target can no longer fail to map via "no room" —
+		// only via resolving to a cell outside the fixed 20x20 canvas.
 		const a = createPanel() as any;
-		// roomWidth=0 causes mapTargetToGridCell to return null
-		a._roomWidth = 0;
-		a._roomDepth = 0;
-		a._targets = [{ x: 100, y: 200, signal: 100, status: "active" }];
+		a._targets = [{ x: 999999, y: 200, signal: 100, status: "active" }];
 		const result = a._runLocalZoneEngine();
 		// The unmappable target is skipped: no zone reports occupancy and no
 		// per-target previous position is recorded.

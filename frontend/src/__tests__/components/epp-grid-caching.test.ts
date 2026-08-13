@@ -28,7 +28,9 @@ import type { Target } from "../../types.js";
 
 function createGrid(overrides: Record<string, any> = {}): EppGrid {
 	const el = document.createElement("epp-grid") as any;
-	el.grid = initGridFromRoom(3000, 4000);
+	const initial = initGridFromRoom(3000, 4000);
+	el.grid = initial.grid;
+	el.origin = initial.origin;
 	el.zoneConfigs = new Array(7).fill(null);
 	el.targets = [];
 	el.roomWidth = 3000;
@@ -149,14 +151,17 @@ describe("epp-grid full-grid scan caching", () => {
 		document.body.removeChild(el);
 	});
 
-	it("rescans when roomWidth changes", async () => {
+	it("rescans when origin changes", async () => {
+		// The scan cache keys on `origin`, not `roomWidth`/`roomDepth` — origin
+		// is what the classification/bounds/metrics math actually reads (see
+		// lib/grid.ts's GridOrigin); roomWidth/roomDepth no longer participate.
 		const el = createGrid();
 		document.body.appendChild(el);
 		await el.updateComplete;
 
 		clearSpies();
 
-		el.roomWidth = 4000;
+		el.origin = { col: 6, row: 0 };
 		await el.updateComplete;
 
 		expect(classifyCellInSensor).toHaveBeenCalled();

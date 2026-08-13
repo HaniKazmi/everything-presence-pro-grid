@@ -1,3 +1,4 @@
+import type { WizardCorner } from "../types.js";
 import type { FurnitureItem } from "./furniture.js";
 import {
 	clampTextSizeMm,
@@ -10,7 +11,9 @@ import {
 	TEXT_MAX_LEN,
 } from "./furniture.js";
 import {
+	defaultOrigin,
 	GRID_CELL_COUNT,
+	type GridOrigin,
 	initGridFromRoom,
 	MAX_ZONES,
 	NUM_ZONE_SLOTS,
@@ -84,6 +87,10 @@ export interface ParsedCalibration {
 	perspective: number[] | null;
 	roomWidth: number;
 	roomDepth: number;
+	/** The 4 wizard corners the perspective was solved from, display-only
+	 *  (drawing the walked quad on the grid); null if never saved (a
+	 *  calibration from before this field existed) or invalid. */
+	corners: WizardCorner[] | null;
 }
 
 /**
@@ -124,6 +131,7 @@ export interface ParsedConfig {
 	calibration: ParsedCalibration;
 	furniture: FurnitureItem[];
 	grid: Uint8Array;
+	origin: GridOrigin;
 	zone0: Zone0Config;
 	zoneConfigs: (ZoneConfig | null)[];
 	settings: ParsedSettings;
@@ -135,6 +143,33 @@ export interface ParsedConfig {
  * @param config Raw config object from backend
  * @returns Parsed calibration data
  */
+function isFiniteNumber(v: unknown): v is number {
+	return typeof v === "number" && Number.isFinite(v);
+}
+
+/** Validate a stored `corners` blob: exactly 4 well-shaped wizard corners. */
+function parseCorners(raw: unknown): WizardCorner[] | null {
+	if (!Array.isArray(raw) || raw.length !== 4) return null;
+	const corners: WizardCorner[] = [];
+	for (const c of raw) {
+		if (
+			!c ||
+			typeof c !== "object" ||
+			!isFiniteNumber(c.raw_x) ||
+			!isFiniteNumber(c.raw_y)
+		) {
+			return null;
+		}
+		corners.push({
+			raw_x: c.raw_x,
+			raw_y: c.raw_y,
+			offset_side: isFiniteNumber(c.offset_side) ? c.offset_side : 0,
+			offset_fb: isFiniteNumber(c.offset_fb) ? c.offset_fb : 0,
+		});
+	}
+	return corners;
+}
+
 export function parseCalibration(config: any): ParsedCalibration {
 	const cal = config?.calibration;
 	const persp = cal?.perspective;
@@ -148,9 +183,10 @@ export function parseCalibration(config: any): ParsedCalibration {
 			perspective: persp,
 			roomWidth: cal.room_width || 0,
 			roomDepth: cal.room_depth || 0,
+			corners: parseCorners(cal.corners),
 		};
 	}
-	return { perspective: null, roomWidth: 0, roomDepth: 0 };
+	return { perspective: null, roomWidth: 0, roomDepth: 0, corners: null };
 }
 
 /**
@@ -224,19 +260,29 @@ export function parseFurniture(rawFurniture: unknown): FurnitureItem[] {
 	});
 }
 
+/** Validate a stored `origin` blob: two finite integers, or null. */
+function parseOrigin(raw: unknown): GridOrigin | null {
+	const o = raw as { col?: unknown; row?: unknown } | null | undefined;
+	if (o && Number.isInteger(o.col) && Number.isInteger(o.row)) {
+		return { col: o.col as number, row: o.row as number };
+	}
+	return null;
+}
+
 /**
- * Parse the grid from layout data, or initialize from room dimensions.
+ * Parse the grid (and its origin) from layout data, or initialize from room
+ * dimensions.
  *
  * @param layout Raw layout object
  * @param roomWidth Room width in mm
  * @param roomDepth Room depth in mm
- * @returns The grid Uint8Array
+ * @returns The grid Uint8Array plus the origin it's anchored to
  */
 export function parseGrid(
 	layout: any,
 	roomWidth: number,
 	roomDepth: number,
-): Uint8Array {
+): { grid: Uint8Array; origin: GridOrigin } {
 	if (layout?.grid_bytes && Array.isArray(layout.grid_bytes)) {
 		// Normalize wrong-length blobs into a fresh full-size grid (copy +
 		// zero-pad / truncate, mirroring the firmware's load_from_bytes).
@@ -254,12 +300,22 @@ export function parseGrid(
 			// Uint8Array assignment coerces non-numeric entries to 0.
 			grid[i] = src[i] as number;
 		}
-		return grid;
+		// A grid saved before the origin field existed (or never re-saved
+		// since) has no stored origin — fall back to the historical
+		// room_width-derived placement, mirroring the backend's absent-origin
+		// fallback in device_manager/_connection.py.
+		return {
+			grid,
+			origin: parseOrigin(layout.origin) ?? defaultOrigin(roomWidth),
+		};
 	}
 	if (roomWidth > 0 && roomDepth > 0) {
 		return initGridFromRoom(roomWidth, roomDepth);
 	}
-	return new Uint8Array(GRID_CELL_COUNT);
+	return {
+		grid: new Uint8Array(GRID_CELL_COUNT),
+		origin: defaultOrigin(roomWidth),
+	};
 }
 
 /**
@@ -380,13 +436,18 @@ export function parseConfig(config: any): ParsedConfig {
 	const layout = config?.room_layout || {};
 
 	const furniture = parseFurniture(layout.furniture);
-	const grid = parseGrid(layout, calibration.roomWidth, calibration.roomDepth);
+	const { grid, origin } = parseGrid(
+		layout,
+		calibration.roomWidth,
+		calibration.roomDepth,
+	);
 	const { zone0, zones: zoneConfigs } = parseZoneConfigs(layout);
 
 	return {
 		calibration,
 		furniture,
 		grid,
+		origin,
 		zone0,
 		zoneConfigs,
 		settings: parseSettings(

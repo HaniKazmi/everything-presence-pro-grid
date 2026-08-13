@@ -51,6 +51,31 @@ TEST_CASE("xy_to_cell with origin offset") {
     CHECK(grid.xy_to_cell(1000.0f, 1699.0f) == -1);
 }
 
+TEST_CASE("xy_to_cell with negative origin (room extended toward the sensor)") {
+    // The panel stores the origin as whole cells and pushes it as
+    // origin_x = -origin_col * 300, origin_y = -origin_row * 300, so a room
+    // painted out toward (or past) the sensor wall gives NEGATIVE origins.
+    // origin (-900, -600) == panel origin {col: 3, row: 2}.
+    epp::Grid grid(-900.0f, -600.0f);
+
+    // The sensor itself (0, 0) is a real, in-bounds cell: col 3, row 2.
+    CHECK(grid.xy_to_cell(0.0f, 0.0f) == 2 * 20 + 3);
+
+    // A target one cell in front of the sensor wall -> row 1.
+    CHECK(grid.xy_to_cell(0.0f, -300.0f) == 1 * 20 + 3);
+
+    // Grid corner (col 0, row 0) sits at (-900, -600).
+    CHECK(grid.xy_to_cell(-900.0f, -600.0f) == 0);
+
+    // Still out of bounds past the negative corner.
+    CHECK(grid.xy_to_cell(-901.0f, -600.0f) == -1);
+    CHECK(grid.xy_to_cell(-900.0f, -601.0f) == -1);
+
+    // Far edge moves with the origin: extent is origin + 20*300.
+    CHECK(grid.xy_to_cell(5099.0f, 5399.0f) == 399);
+    CHECK(grid.xy_to_cell(5100.0f, 5399.0f) == -1);
+}
+
 TEST_CASE("xy_to_cell out of bounds returns -1") {
     epp::Grid grid;
 

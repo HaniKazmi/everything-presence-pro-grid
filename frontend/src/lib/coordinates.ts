@@ -3,8 +3,8 @@ import {
 	GRID_CELL_MM,
 	GRID_COLS,
 	GRID_ROWS,
+	type GridOrigin,
 	MAX_RANGE,
-	roomStartCol,
 } from "./grid.js";
 
 /**
@@ -33,20 +33,18 @@ export function mapTargetToPercent(
 
 /**
  * Map a target to a fractional grid cell position (col, row).
- * Returns null if room dimensions are invalid.
+ * Returns null if the room isn't calibrated (no origin to map against).
  */
 export function mapTargetToGridCell(
 	targetX: number,
 	targetY: number,
-	roomWidth: number,
-	roomDepth: number,
+	origin: GridOrigin | null,
 ): { col: number; row: number } | null {
-	if (roomWidth <= 0 || roomDepth <= 0) return null;
+	if (!origin) return null;
 
-	// target x/y are room-space mm (perspective applied server-side);
-	// the room is centered horizontally in the grid.
-	const col = roomStartCol(roomWidth) + targetX / GRID_CELL_MM;
-	const row = targetY / GRID_CELL_MM;
+	// target x/y are calibration-space mm (perspective applied server-side).
+	const col = origin.col + targetX / GRID_CELL_MM;
+	const row = origin.row + targetY / GRID_CELL_MM;
 
 	return { col, row };
 }

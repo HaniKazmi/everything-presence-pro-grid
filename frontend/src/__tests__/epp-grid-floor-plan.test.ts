@@ -6,7 +6,9 @@ import { initGridFromRoom } from "../lib/grid.js";
 function mountGrid(floorPlan?: string, opacity = 1): Promise<EppGrid> {
 	const el = document.createElement("epp-grid") as EppGrid;
 	// A 3m x 2m room gives a non-empty raw-bounds rectangle.
-	el.grid = initGridFromRoom(3000, 2000);
+	const initial = initGridFromRoom(3000, 2000);
+	el.grid = initial.grid;
+	el.origin = initial.origin;
 	el.roomWidth = 3000;
 	el.roomDepth = 2000;
 	el.perspective = [1, 0, 0, 0, 1, 0, 0, 0];

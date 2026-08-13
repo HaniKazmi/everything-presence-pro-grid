@@ -1,5 +1,10 @@
 import { mapTargetToGridCell, targetCellIndex } from "./coordinates.js";
-import { CELL_OVERLAY_ENTRY, cellIsInside, cellOverlay } from "./grid.js";
+import {
+	CELL_OVERLAY_ENTRY,
+	cellIsInside,
+	cellOverlay,
+	type GridOrigin,
+} from "./grid.js";
 
 const MAX_TARGETS = 3;
 
@@ -48,8 +53,7 @@ export class OverlayTracker {
 	update(
 		targets: { active: boolean; x: number | null; y: number | null }[],
 		grid: Uint8Array,
-		roomWidth: number,
-		roomDepth: number,
+		origin: GridOrigin,
 	): void {
 		for (let i = 0; i < MAX_TARGETS; i++) {
 			const t = i < targets.length ? targets[i] : null;
@@ -63,7 +67,7 @@ export class OverlayTracker {
 			}
 
 			if (active && t !== null && t.x !== null && t.y !== null) {
-				const pos = mapTargetToGridCell(t.x, t.y, roomWidth, roomDepth);
+				const pos = mapTargetToGridCell(t.x, t.y, origin);
 				const idx = pos !== null ? targetCellIndex(pos) : null;
 				if (idx !== null && cellIsInside(grid[idx])) {
 					// On a room cell: set true on an entry cell, clear on any

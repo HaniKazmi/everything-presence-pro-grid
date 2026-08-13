@@ -2,6 +2,7 @@ import { css, html, LitElement, nothing } from "lit";
 import { property } from "lit/decorators.js";
 import { renderConfigurationThumbnail } from "../lib/configuration-thumbnail.js";
 import type { FurnitureItem } from "../lib/furniture.js";
+import { defaultOrigin } from "../lib/grid.js";
 import { getGridRoomMetrics, type SensorFov } from "../lib/room-geometry.js";
 import type { Zone0Config, ZoneConfig } from "../lib/zone-defaults.js";
 import { defaultLocalize, type LocalizeFn } from "../localize.js";
@@ -95,9 +96,12 @@ export class EppConfigurationDialogs extends LitElement {
 		) {
 			return { widthM: cached.widthM, depthM: cached.depthM };
 		}
+		// Saved configurations predate the origin field and always assume the
+		// default centered-on-row-0 placement — see grid-state-controller.ts's
+		// loadConfiguration for the same convention.
 		const metrics = getGridRoomMetrics(
 			new Uint8Array(t.grid),
-			t.roomWidth,
+			defaultOrigin(t.roomWidth),
 			perspective,
 			this.sensorFov,
 			maxRangeMm,

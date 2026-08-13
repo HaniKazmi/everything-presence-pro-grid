@@ -19,14 +19,14 @@ import {
 } from "../lib/furniture.js";
 import { furnitureContrast, hexToRgb } from "../lib/furniture-contrast.js";
 import type { FurnitureItemTone } from "../lib/furniture-tones.js";
-import { roomStartCol } from "../lib/grid.js";
+import { defaultOrigin, type GridOrigin } from "../lib/grid.js";
 import type { SidebarTab } from "../lib/view-hash.js";
 import { defaultLocalize, type LocalizeFn } from "../localize.js";
 
 export class EppFurnitureOverlay extends LitElement {
 	@property({ attribute: false }) furniture: FurnitureItem[] = [];
 	@property({ attribute: false }) selectedFurnitureId: string | null = null;
-	@property({ type: Number }) roomWidth = 3000;
+	@property({ attribute: false }) origin: GridOrigin = defaultOrigin(3000);
 	@property({ type: Number }) cellPx = 28;
 	// The grid's inter-cell gap in px. Furniture maps a cell to `cellPx + gapPx`
 	// so it stays on the grid's pitch: 1px with gridlines, 0 in the clean-map
@@ -346,7 +346,8 @@ export class EppFurnitureOverlay extends LitElement {
 	render() {
 		if (!this.furniture.length) return nothing;
 
-		const startCol = roomStartCol(this.roomWidth);
+		const startCol = this.origin.col;
+		const startRow = this.origin.row;
 		const step = this.cellPx + this.gapPx;
 		const edgeHandleMinPx = this._isNarrow
 			? EDGE_HANDLE_MIN_TOUCH_PX
@@ -357,7 +358,7 @@ export class EppFurnitureOverlay extends LitElement {
 			<div class="furniture-overlay ${interactive ? "" : "non-interactive"}">
 				${this.furniture.map((item) => {
 					const leftPx = (startCol - this.minCol) * step + this._mmToPx(item.x);
-					const topPx = (0 - this.minRow) * step + this._mmToPx(item.y);
+					const topPx = (startRow - this.minRow) * step + this._mmToPx(item.y);
 					// An item only *displays* as selected while editing: the
 					// selection outline/glow and the resize/rotate/delete handles are
 					// editing affordances, so a still-selected item carried to a

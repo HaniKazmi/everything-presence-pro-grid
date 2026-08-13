@@ -42,10 +42,10 @@ import {
 	CELL_ROOM_BIT,
 	cellSetOverlay,
 	cellSetZone,
+	defaultOrigin,
 	GRID_CELL_COUNT,
-	GRID_CELL_MM,
 	GRID_COLS,
-	roomStartCol,
+	type GridOrigin,
 } from "../lib/grid.js";
 import { OverlayTracker } from "../lib/overlay-tracker.js";
 import type { ZoneConfig } from "../lib/zone-defaults.js";
@@ -141,18 +141,16 @@ const fixtures = JSON.parse(
 // Fixture → engine-params interpretation layer.
 //
 // The reference interpretation is test_parity.cpp (build_grid / build_zones /
-// build_window); each helper below is a line-for-line mirror. The single
-// genuine translation is the coordinate frame:
-//
-//   C++ harness grid: origin (0,0), 20×20 cells of 300mm
-//                     → col = floor(x / 300), row = floor(y / 300)
-//   TS engine:        room-space mm, room centred horizontally
-//                     → col = roomStartCol(roomWidth) + x / 300, row = y / 300
-//
-// So roomWidth/roomDepth are derived from the fixture's room cells and every
-// fixture x is shifted left by startCol·300, making both harnesses resolve
-// identical grid cells for identical fixture coordinates.
+// build_window); each helper below is a line-for-line mirror. The coordinate
+// frame needs no translation between the two harnesses: the C++ harness's
+// grid is origin (0,0) — col = floor(x / 300), row = floor(y / 300) — and the
+// TS engine now takes that same origin directly (see lib/grid.ts's
+// GridOrigin), rather than a roomWidth/roomDepth pair implying a centred
+// room. FIXTURE_ORIGIN below IS that origin: both harnesses resolve
+// identical grid cells for identical fixture coordinates with no shift.
 // ---------------------------------------------------------------------------
+
+const FIXTURE_ORIGIN: GridOrigin = { col: 0, row: 0 };
 
 /** Mirror of test_parity.cpp build_grid(). */
 function buildFixtureGrid(g: ParityFixtures["grid"]): Uint8Array {
@@ -175,35 +173,6 @@ function buildFixtureGrid(g: ParityFixtures["grid"]): Uint8Array {
 		grid[idx] = cellSetOverlay(grid[idx], CELL_OVERLAY_SUPPRESS);
 	}
 	return grid;
-}
-
-/** Derive room dimensions + x shift from the fixture's room cells. */
-function fixtureRoomGeometry(g: ParityFixtures["grid"]): {
-	roomWidth: number;
-	roomDepth: number;
-	xOffsetMm: number;
-} {
-	let minCol = GRID_COLS;
-	let maxCol = -1;
-	let maxRow = -1;
-	for (const [col, row] of g.room_cells) {
-		if (col < minCol) minCol = col;
-		if (col > maxCol) maxCol = col;
-		if (row > maxRow) maxRow = row;
-	}
-	const roomWidth = (maxCol - minCol + 1) * GRID_CELL_MM;
-	const roomDepth = (maxRow + 1) * GRID_CELL_MM;
-	// Sanity check: the TS engine centres the room horizontally. If the
-	// fixture grid ever places the room at different columns, every mapped
-	// coordinate would silently shift one or more cells — fail loudly instead.
-	if (roomStartCol(roomWidth) !== minCol) {
-		throw new Error(
-			`parity fixture grid places the room at col ${minCol}, but the TS ` +
-				`engine centres a ${roomWidth}mm room at col ${roomStartCol(roomWidth)}` +
-				" — fixture coordinates would silently shift; fix the fixture grid",
-		);
-	}
-	return { roomWidth, roomDepth, xOffsetMm: minCol * GRID_CELL_MM };
 }
 
 /**
@@ -261,17 +230,14 @@ function buildFixtureZoneParams(
  * Mirror of test_parity.cpp build_window(): `frames > 0` means the sensor is
  * tracking (x/y in mm, signal = min(frames, 9) per frame_count_to_signal);
  * `frames == 0` sets active=false in the C++ harness, whose TS equivalent is
- * x/y null ("sensor not tracking"). Fixture x is shifted into the TS engine's
- * room-relative frame (see coordinate note above).
+ * x/y null ("sensor not tracking"). Fixture x/y need no translation — see
+ * FIXTURE_ORIGIN above.
  */
-function buildFixtureTargets(
-	tick: FixtureTick,
-	xOffsetMm: number,
-): ZoneEngineParams["targets"] {
+function buildFixtureTargets(tick: FixtureTick): ZoneEngineParams["targets"] {
 	return tick.targets.map((t) =>
 		t.frames > 0
 			? {
-					x: t.x - xOffsetMm,
+					x: t.x,
 					y: t.y,
 					signal: Math.min(t.frames, 9),
 					status: "active",
@@ -293,8 +259,6 @@ function applyFixtureOverlay(
 	tick: FixtureTick,
 	tracker: OverlayTracker,
 	grid: Uint8Array,
-	roomWidth: number,
-	roomDepth: number,
 ): void {
 	tracker.update(
 		targets.map((t) => ({
@@ -303,8 +267,7 @@ function applyFixtureOverlay(
 			y: t.y,
 		})),
 		grid,
-		roomWidth,
-		roomDepth,
+		FIXTURE_ORIGIN,
 	);
 	const flags = tracker.onOverlay;
 	for (let i = 0; i < targets.length; i++) {
@@ -429,7 +392,6 @@ function validateFixtureConfig(f: ParityFixtures): void {
 describe("Shared-fixture parity (parity_scenarios.json drives both engines)", () => {
 	validateFixtureConfig(fixtures);
 	const scenarioEntries = Object.entries(fixtures.scenarios);
-	const geometry = fixtureRoomGeometry(fixtures.grid);
 	const grid = buildFixtureGrid(fixtures.grid);
 	const zoneParams = buildFixtureZoneParams(fixtures.zones);
 
@@ -456,20 +418,12 @@ describe("Shared-fixture parity (parity_scenarios.json drives both engines)", ()
 			// target_on_overlay/target_prev_active reset.
 			const overlayTracker = new OverlayTracker();
 			scenario.ticks.forEach((tick, i) => {
-				const targets = buildFixtureTargets(tick, geometry.xOffsetMm);
-				applyFixtureOverlay(
-					targets,
-					tick,
-					overlayTracker,
-					grid,
-					geometry.roomWidth,
-					geometry.roomDepth,
-				);
+				const targets = buildFixtureTargets(tick);
+				applyFixtureOverlay(targets, tick, overlayTracker, grid);
 				const result = runLocalZoneEngine(state, {
 					targets,
 					grid,
-					roomWidth: geometry.roomWidth,
-					roomDepth: geometry.roomDepth,
+					origin: FIXTURE_ORIGIN,
 					...zoneParams,
 					// Mirror of the C++ harness's SensorInput build: absent
 					// fields keep the defaults (off, 10s timeouts).
@@ -601,6 +555,7 @@ function createParityPanel(): EPPGridPanel {
 	];
 	a._roomWidth = 1200;
 	a._roomDepth = 1200;
+	a._origin = defaultOrigin(1200);
 	a._targets = [];
 	a._loading = false;
 	return el;
@@ -970,10 +925,7 @@ describe("Pending target position fallback (_renderTargetDots)", () => {
 		if (!t || t.status === "inactive") return null;
 
 		const prevXY = a._zoneEngineState.targetPrevXY[0];
-		let pos =
-			t.x != null
-				? mapTargetToGridCell(t.x, t.y, a._roomWidth, a._roomDepth)
-				: null;
+		let pos = t.x != null ? mapTargetToGridCell(t.x, t.y, a._origin) : null;
 		const onGrid =
 			pos &&
 			pos.col >= minCol &&
@@ -981,7 +933,7 @@ describe("Pending target position fallback (_renderTargetDots)", () => {
 			pos.row >= minRow &&
 			pos.row <= minRow + visRows;
 		if (t.status === "pending" && !onGrid && prevXY) {
-			pos = mapTargetToGridCell(prevXY.x, prevXY.y, a._roomWidth, a._roomDepth);
+			pos = mapTargetToGridCell(prevXY.x, prevXY.y, a._origin);
 		}
 		if (!pos) return null;
 		return {

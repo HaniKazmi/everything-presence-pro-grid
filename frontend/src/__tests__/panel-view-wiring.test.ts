@@ -662,9 +662,10 @@ describe("Wizard completion event wiring", () => {
 		await vi.waitFor(() => {
 			expect(a._view).toBe("live");
 		});
-		// Grid should match initGridFromRoom(4000, 5000)
+		// Grid (and origin) should match initGridFromRoom(4000, 5000)
 		const expected = initGridFromRoom(4000, 5000);
-		expect(a._grid).toEqual(expected);
+		expect(a._grid).toEqual(expected.grid);
+		expect(a._origin).toEqual(expected.origin);
 	});
 
 	it("wizard-save clears furniture", async () => {
@@ -780,6 +781,7 @@ describe("Navigation guards", () => {
 		expect(a._grid.length).toBe(GRID_CELL_COUNT);
 		// Verify it matches the standalone function
 		const expected = initGridFromRoom(3000, 4000);
-		expect(a._grid).toEqual(expected);
+		expect(a._grid).toEqual(expected.grid);
+		expect(a._origin).toEqual(expected.origin);
 	});
 });

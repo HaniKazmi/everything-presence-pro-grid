@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import "../../components/epp-furniture-overlay.js";
 import { EppFurnitureOverlay } from "../../components/epp-furniture-overlay.js";
 import type { FurnitureItem } from "../../lib/furniture.js";
-import { roomStartCol } from "../../lib/grid.js";
+import { defaultOrigin } from "../../lib/grid.js";
 
 function renderTo(tpl: any): HTMLDivElement {
 	const container = document.createElement("div");
@@ -18,7 +18,7 @@ function createOverlay(
 	const el = document.createElement("epp-furniture-overlay") as any;
 	el.furniture = [];
 	el.selectedFurnitureId = null;
-	el.roomWidth = 3000;
+	el.origin = defaultOrigin(3000);
 	el.cellPx = 28;
 	el.minCol = 0;
 	el.minRow = 0;
@@ -370,7 +370,7 @@ describe("epp-furniture-overlay DOM rendering", () => {
 			cellPx: 28,
 			minCol: 0,
 			minRow: 0,
-			roomWidth: 3000,
+			origin: defaultOrigin(3000),
 		});
 		const tpl = (el as any).render();
 		const c = renderTo(tpl);
@@ -459,14 +459,14 @@ describe("epp-furniture-overlay gap-aware scaling (clean-map plain mode)", () =>
 	it("positions furniture on the cellPx pitch (step + mm offset) when gapPx is 0", () => {
 		// left = (startCol - minCol) * step + mmToPx(item.x); with gapPx=0 BOTH
 		// the step term and the in-room mm term must use pitch cellPx (28), not 29.
-		const startCol = roomStartCol(3000);
+		const startCol = defaultOrigin(3000).col;
 		const el = createOverlay({
 			furniture: [{ ...SAMPLE_FURNITURE, x: 600, y: 0 }],
 			cellPx: 28,
 			gapPx: 0,
 			minCol: 0,
 			minRow: 0,
-			roomWidth: 3000,
+			origin: defaultOrigin(3000),
 		});
 		const c = renderTo((el as any).render());
 		const item = c.querySelector(".furniture-item") as HTMLElement;
@@ -747,7 +747,7 @@ describe("epp-furniture-overlay default localize", () => {
 		el = document.createElement("epp-furniture-overlay") as EppFurnitureOverlay;
 		el.furniture = [];
 		el.selectedFurnitureId = null;
-		el.roomWidth = 3000;
+		el.origin = defaultOrigin(3000);
 		el.cellPx = 28;
 		el.minCol = 0;
 		el.minRow = 0;

@@ -9,10 +9,10 @@ import {
 	CELL_OVERLAY_SUPPRESS,
 	cellIsInside,
 	cellOverlay,
+	defaultOrigin,
 	GRID_CELL_MM,
 	GRID_COLS,
 	getRoomBounds,
-	roomStartCol,
 } from "./grid.js";
 import { getCellColor } from "./heatmap.js";
 import type { ZoneConfig } from "./zone-defaults.js";
@@ -119,8 +119,11 @@ export function renderConfigurationThumbnail(
 		</defs>`
 			: "";
 
-	// Furniture: convert mm positions to grid-cell units relative to room bounds
-	const startCol = roomStartCol(roomWidth);
+	// Furniture: convert mm positions to grid-cell units relative to room
+	// bounds. Saved configurations predate the origin field, so this always
+	// assumes the default centered-on-row-0 anchor (see grid-state-controller.ts's
+	// loadConfiguration for the same convention).
+	const startCol = defaultOrigin(roomWidth).col;
 
 	const furnitureElements: SVGTemplateResult[] = [];
 	for (const item of furniture) {

@@ -26,7 +26,9 @@ function createPanel(): EPPGridPanel {
 		connection: { subscribeMessage: vi.fn().mockResolvedValue(() => {}) },
 	};
 	const a = el as any;
-	a._grid = initGridFromRoom(3000, 4000);
+	const __aInit = initGridFromRoom(3000, 4000);
+	a._grid = __aInit.grid;
+	a._origin = __aInit.origin;
 	a._zoneConfigs = [
 		{ type: "default", trigger: 5, renew: 3, timeout: 10, handoff_timeout: 3 },
 		null,
@@ -115,7 +117,9 @@ function createSettingsView(
 	overrides?: Partial<Record<string, unknown>>,
 ): EppSettingsView {
 	const el = document.createElement("epp-settings-view") as EppSettingsView;
-	el.grid = initGridFromRoom(3000, 4000);
+	const __elInit = initGridFromRoom(3000, 4000);
+	el.grid = __elInit.grid;
+	el.origin = __elInit.origin;
 	el.perspective = [1, 0, 0, 0, 1, 0, 0, 0];
 	el.roomWidth = 3000;
 	el.roomDepth = 4000;

@@ -25,7 +25,9 @@ function createPanel(): EPPGridPanel {
 		connection: { subscribeMessage: vi.fn().mockResolvedValue(() => {}) },
 	};
 	const a = el as any;
-	a._grid = initGridFromRoom(3000, 4000);
+	const initial = initGridFromRoom(3000, 4000);
+	a._grid = initial.grid;
+	a._origin = initial.origin;
 	a._zoneConfigs = [
 		{ type: "default", trigger: 5, renew: 3, timeout: 10, handoff_timeout: 3 },
 		null,
@@ -116,16 +118,18 @@ function createPanel(): EPPGridPanel {
 }
 
 /** Find a cell position (x, y in mm) that maps to a known inside cell. */
+/**
+ * Uses initGridFromRoom's own origin (not defaultOrigin) — createPanel()
+ * builds its grid the same way, and the two must agree on where cell (0,0)
+ * sits or the "inside" coordinates this returns land on the wrong cell.
+ * See initGridFromRoom's doc comment for why its origin isn't defaultOrigin.
+ */
 function insideCellCoords(
 	roomWidth: number,
 	roomDepth: number,
 ): { x: number; y: number; col: number; row: number; idx: number } {
-	const pos = mapTargetToGridCell(
-		roomWidth / 2,
-		roomDepth / 2,
-		roomWidth,
-		roomDepth,
-	)!;
+	const { origin } = initGridFromRoom(roomWidth, roomDepth);
+	const pos = mapTargetToGridCell(roomWidth / 2, roomDepth / 2, origin)!;
 	const col = Math.floor(pos.col);
 	const row = Math.floor(pos.row);
 	return {
@@ -178,8 +182,9 @@ describe("_targetCellIndex", () => {
 		expect(a._targetCellIndex(-9999, -9999)).toBe(-1);
 	});
 
-	it("returns -1 when roomWidth/roomDepth are zero", () => {
+	it("returns -1 when uncalibrated (no perspective)", () => {
 		const a = createPanel() as any;
+		a._perspective = null;
 		a._roomWidth = 0;
 		a._roomDepth = 0;
 		expect(a._targetCellIndex(1500, 2000)).toBe(-1);

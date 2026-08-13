@@ -16,10 +16,12 @@ import {
 	cellIsInside,
 	cellOverlay,
 	cellZone,
+	defaultOrigin,
 	fitCellPx,
 	GRID_CELL_COUNT,
 	GRID_COLS,
 	GRID_ROWS,
+	type GridOrigin,
 	getRawRoomBounds,
 	MAX_RANGE,
 } from "../lib/grid.js";
@@ -61,6 +63,17 @@ export class EppGrid extends LitElement {
 	@property({ attribute: false }) targets: Target[] = [];
 	@property({ type: Number }) roomWidth = 0;
 	@property({ type: Number }) roomDepth = 0;
+	/** Grid-cell anchor: where calibration-space (0,0) falls on the canvas. */
+	@property({ attribute: false }) origin: GridOrigin = defaultOrigin(0);
+	/**
+	 * The 4 wizard corners (calibration-space mm, already perspective-applied),
+	 * drawn as a faint dashed outline so extrapolation past the measured area
+	 * is visible rather than invisible. null hides it — the live view leaves
+	 * this unset; only the editor passes it.
+	 */
+	@property({ attribute: false }) walkedQuad:
+		| { x: number; y: number }[]
+		| null = null;
 	@property({ attribute: false }) perspective: number[] | null = null;
 	@property({ attribute: false }) furniture: FurnitureItem[] = [];
 	@property({ attribute: false }) selectedFurnitureId: string | null = null;
@@ -244,8 +257,7 @@ export class EppGrid extends LitElement {
 			changed.has("grid") ||
 			changed.has("zoneConfigs") ||
 			changed.has("roomColor") ||
-			changed.has("roomWidth") ||
-			changed.has("roomDepth") ||
+			changed.has("origin") ||
 			changed.has("plain") ||
 			changed.has("perspective") ||
 			changed.has("maxRangeMm") ||
@@ -255,8 +267,7 @@ export class EppGrid extends LitElement {
 		if (!affects && this._furnitureTones !== undefined) return;
 		this._furnitureTones = computeFurnitureTones(
 			this.furniture,
-			this.roomWidth,
-			this.roomDepth,
+			this.origin,
 			(idx) => this._readCellRgb(idx),
 		);
 		// Setting `_furnitureTones` here (inside `updated()`, after the cells
@@ -546,6 +557,14 @@ export class EppGrid extends LitElement {
 			overflow: visible;
 		}
 
+		.walked-quad {
+			position: absolute;
+			inset: 0;
+			overflow: visible;
+			pointer-events: none;
+			z-index: 12;
+		}
+
 		.grid-dimensions {
 			text-align: center;
 			font-size: 12px;
@@ -562,8 +581,7 @@ export class EppGrid extends LitElement {
 		if (
 			!changedProperties.has("targets") &&
 			!changedProperties.has("dismissedTargets") &&
-			!changedProperties.has("roomWidth") &&
-			!changedProperties.has("roomDepth")
+			!changedProperties.has("origin")
 		) {
 			return;
 		}
@@ -571,7 +589,7 @@ export class EppGrid extends LitElement {
 		for (const [i, dismissedIdx] of this.dismissedTargets) {
 			const t = this.targets[i];
 			if (!t || t.status === "inactive" || t.x == null || t.y == null) continue;
-			const pos = mapTargetToGridCell(t.x, t.y, this.roomWidth, this.roomDepth);
+			const pos = mapTargetToGridCell(t.x, t.y, this.origin);
 			if (!pos) continue;
 			// Bounds-checked: an off-grid target (idx === null) has by definition
 			// moved off its dismissed cell. The raw row*GRID_COLS+col aliased
@@ -663,6 +681,7 @@ export class EppGrid extends LitElement {
 				>
 					${this._renderVisibleCells(scan.status, minCol, maxCol, minRow, maxRow, cellPx, scan.rawBounds)}
 				</div>
+				${this._renderWalkedQuad(minCol, minRow, visCols, visRows)}
 				${this._renderFurnitureOverlay(cellPx, gapPx, minCol, minRow, visCols, visRows)}
 				${this._renderTargetDots(minCol, maxCol, minRow, maxRow, visCols, visRows)}
 				${this._renderHeatmap(cellPx, minCol, minRow, visCols, visRows)}
@@ -702,7 +721,7 @@ export class EppGrid extends LitElement {
 		grid: Uint8Array;
 		fov: SensorFov | null;
 		perspective: number[] | null;
-		roomWidth: number;
+		origin: GridOrigin;
 		maxRangeMm: number;
 		showDimensions: boolean;
 		status: CellRangeStatus[];
@@ -726,7 +745,7 @@ export class EppGrid extends LitElement {
 			// perspective participates beyond fov: getGridRoomMetrics falls back
 			// to it directly when the fov is degenerate (computeSensorFov → null).
 			c.perspective === this.perspective &&
-			c.roomWidth === this.roomWidth &&
+			c.origin === this.origin &&
 			c.maxRangeMm === this.maxRangeMm &&
 			c.showDimensions === this.showDimensions
 		) {
@@ -739,7 +758,7 @@ export class EppGrid extends LitElement {
 					col,
 					r,
 					fov,
-					this.roomWidth,
+					this.origin,
 					this.maxRangeMm,
 				);
 			}
@@ -748,14 +767,14 @@ export class EppGrid extends LitElement {
 			grid: this.grid,
 			fov,
 			perspective: this.perspective,
-			roomWidth: this.roomWidth,
+			origin: this.origin,
 			maxRangeMm: this.maxRangeMm,
 			showDimensions: this.showDimensions,
 			status,
 			bounds: getVisibleRoomBounds(
 				this.grid,
 				fov,
-				this.roomWidth,
+				this.origin,
 				this.maxRangeMm,
 			),
 			// The room's physical bounding rectangle (unpadded). fadeUncovered
@@ -767,7 +786,7 @@ export class EppGrid extends LitElement {
 			metrics: this.showDimensions
 				? getGridRoomMetrics(
 						this.grid,
-						this.roomWidth,
+						this.origin,
 						this.perspective,
 						fov,
 						this.maxRangeMm,
@@ -866,10 +885,15 @@ export class EppGrid extends LitElement {
 					!plain && showOverlays && inRange && inside
 						? (OVERLAY_STRIPE_CSS[cellOverlay(cellVal)] ?? "")
 						: "";
-				// Paint handlers only exist in the editor AND on paintable cells —
-				// the live grid is a passive display (hover there used to dispatch
-				// cell-paint events nothing listened to).
-				const paintable = this.editable && inRange;
+				// Paint handlers exist on every cell in the editor — including cells
+				// out of the sensor's reach (out of the 120° cone or beyond the
+				// configured max range). A room can extend past what the sensor can
+				// currently see; the cross-hatch stays as a decoration explaining why
+				// nothing will be detected there (see _renderFirstUnreachableHint),
+				// not a restriction on what can be painted. The live grid stays a
+				// passive display (hover there used to dispatch cell-paint events
+				// nothing listened to).
+				const paintable = this.editable;
 				// Cells stay <div>s deliberately: they form a pointer-driven
 				// painting surface (no discrete click semantics), and 400 focusable
 				// buttons would wreck both keyboard navigation and render cost.
@@ -880,7 +904,7 @@ export class EppGrid extends LitElement {
 						style="background: ${bg}; width: ${cellPx}px; height: ${cellPx}px; ${occupancyStyle} ${overlayMarker}"
 						@pointerdown=${
 							paintable
-								? (e: PointerEvent) => this._onCellPointerDown(idx, e)
+								? (e: PointerEvent) => this._onCellPointerDown(idx, e, !inRange)
 								: nothing
 						}
 						@pointerenter=${
@@ -893,7 +917,11 @@ export class EppGrid extends LitElement {
 		return cells;
 	}
 
-	private _onCellPointerDown(index: number, e: PointerEvent): void {
+	private _onCellPointerDown(
+		index: number,
+		e: PointerEvent,
+		outOfReach: boolean,
+	): void {
 		// Touch pointers are implicitly captured by the pointerdown target,
 		// which would retarget the whole stroke to the first cell. Release the
 		// capture so per-cell pointerenter keeps firing as the finger moves
@@ -916,6 +944,16 @@ export class EppGrid extends LitElement {
 				composed: true,
 			}),
 		);
+		// Fired on every stroke that starts on an out-of-reach cell (not just
+		// ones that grow the room there) — the hint is about expectations
+		// ("nothing detected here"), which erasing a cell doesn't change. The
+		// panel dismisses this itself after the first showing; this component
+		// stays stateless about it.
+		if (outOfReach) {
+			this.dispatchEvent(
+				new CustomEvent("unreachable-paint", { bubbles: true, composed: true }),
+			);
+		}
 	}
 
 	// Throttle: skip repeats on the same cell during a continuous hover.
@@ -1000,14 +1038,13 @@ export class EppGrid extends LitElement {
 			p.row <= maxRow;
 		let pos =
 			t.x != null && t.y != null
-				? mapTargetToGridCell(t.x, t.y, this.roomWidth, this.roomDepth)
+				? mapTargetToGridCell(t.x, t.y, this.origin)
 				: null;
 		if (t.status === "pending" && !inBounds(pos) && this.targetPrevXY[i]) {
 			pos = mapTargetToGridCell(
 				this.targetPrevXY[i].x,
 				this.targetPrevXY[i].y,
-				this.roomWidth,
-				this.roomDepth,
+				this.origin,
 			);
 		}
 		// Off-grid positions never render — neither an active target nor a
@@ -1183,12 +1220,7 @@ export class EppGrid extends LitElement {
 		if (pts.length < 2) return null;
 		const coords = pts
 			.map((p) => {
-				const cell = mapTargetToGridCell(
-					p.x,
-					p.y,
-					this.roomWidth,
-					this.roomDepth,
-				);
+				const cell = mapTargetToGridCell(p.x, p.y, this.origin);
 				if (!cell) return null;
 				const xPct = ((cell.col - minCol) / visCols) * 100;
 				const yPct = ((cell.row - minRow) / visRows) * 100;
@@ -1201,6 +1233,41 @@ export class EppGrid extends LitElement {
 			fill="none" stroke="rgba(3,169,244,0.7)" stroke-width="0.6"
 			stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"
 		/>`;
+	}
+
+	/**
+	 * Faint dashed outline of the 4 walked wizard corners — the rectangle the
+	 * perspective was actually solved from. A homography is exact at its
+	 * measured points and degrades away from them; this makes that
+	 * extrapolation distance visible instead of invisible once the room
+	 * extends past it. Editor-only (see `walkedQuad`'s doc comment).
+	 */
+	private _renderWalkedQuad(
+		minCol: number,
+		minRow: number,
+		visCols: number,
+		visRows: number,
+	) {
+		if (!this.walkedQuad) return nothing;
+		const coords = this.walkedQuad
+			.map((p) => {
+				const cell = mapTargetToGridCell(p.x, p.y, this.origin);
+				if (!cell) return null;
+				const xPct = ((cell.col - minCol) / visCols) * 100;
+				const yPct = ((cell.row - minRow) / visRows) * 100;
+				return `${xPct},${yPct}`;
+			})
+			.filter((c): c is string => c !== null);
+		// All 4 corners or none — a partial outline (some off the render
+		// window) would look like a broken shape rather than a room.
+		if (coords.length < 4) return nothing;
+		return html`<svg class="walked-quad" viewBox="0 0 100 100" preserveAspectRatio="none">
+			<polygon
+				points="${coords.join(" ")}"
+				fill="none" stroke="var(--secondary-text-color, #757575)" stroke-width="0.4"
+				stroke-dasharray="1.6 1.2" vector-effect="non-scaling-stroke"
+			/>
+		</svg>`;
 	}
 
 	private _renderGridDimensions(
@@ -1237,7 +1304,7 @@ export class EppGrid extends LitElement {
 			<epp-furniture-overlay
 				.furniture=${this.furniture}
 				.selectedFurnitureId=${this.selectedFurnitureId}
-				.roomWidth=${this.roomWidth}
+				.origin=${this.origin}
 				.cellPx=${cellPx}
 				.gapPx=${gapPx}
 				.minCol=${minCol}

@@ -211,44 +211,77 @@ export function alignTemplateGrid(
 }
 
 /**
- * First grid column occupied by the room. The room is centered horizontally
- * in the 20-column grid; partial cells round up to a whole column. This is
- * the single source of the cell-space ↔ room-space x-offset — every
- * conversion between grid columns and room-relative mm must go through it.
+ * The grid's coordinate anchor: the calibration-space mm coordinate of grid
+ * cell (0,0)'s top-left corner is `(-origin.col * GRID_CELL_MM, -origin.row *
+ * GRID_CELL_MM)`. Equivalently, `origin.col`/`origin.row` are the grid
+ * col/row at which calibration-space (0,0) — the walked rectangle's front-left
+ * corner — falls. Always a whole number of cells: every origin that can exist
+ * is a multiple of GRID_CELL_MM, since it only ever moves by painting or by
+ * the auto-recentre shifting the grid by whole cells.
+ *
+ * This is the single source of the cell-space ↔ calibration-space offset —
+ * every conversion between grid cells and calibration-relative mm must go
+ * through a value of this shape, mirrored on the backend by
+ * `room_layout["origin"]` and pushed to the device as `origin_x`/`origin_y`
+ * (see `device_manager/_connection.py`).
  */
-export function roomStartCol(roomWidthMm: number): number {
-	const roomCols = Math.ceil(roomWidthMm / GRID_CELL_MM);
-	return Math.floor((GRID_COLS - roomCols) / 2);
+export interface GridOrigin {
+	col: number;
+	row: number;
 }
 
 /**
- * Centre of grid cell (col, row) in room-space mm. Rows are anchored at the
- * front wall (startRow = 0, where the sensor sits), so y is room-width
- * independent; x is relative to the room's left edge and can be negative
- * for columns left of the room.
+ * The origin used for a freshly-calibrated room with no stored origin yet:
+ * the walked rectangle centered horizontally, front edge at row 0 (the
+ * sensor wall). Also the fallback the backend derives when an older install
+ * has never saved an explicit origin — the two MUST stay in sync (mirrored
+ * in `device_manager/_connection.py`'s absent-origin branch).
+ */
+export function defaultOrigin(roomWidthMm: number): GridOrigin {
+	const roomCols = Math.ceil(roomWidthMm / GRID_CELL_MM);
+	return { col: Math.floor((GRID_COLS - roomCols) / 2), row: 0 };
+}
+
+/**
+ * Centre of grid cell (col, row) in calibration-space mm, given the grid's
+ * origin. Can be negative or beyond the room for cells outside the walked
+ * rectangle — that's expected once the room extends past it.
  */
 export function cellCenterMm(
 	col: number,
 	row: number,
-	roomWidthMm: number,
+	origin: GridOrigin,
 ): { x: number; y: number } {
 	return {
-		x: (col - roomStartCol(roomWidthMm) + 0.5) * GRID_CELL_MM,
-		y: (row + 0.5) * GRID_CELL_MM,
+		x: (col - origin.col + 0.5) * GRID_CELL_MM,
+		y: (row - origin.row + 0.5) * GRID_CELL_MM,
 	};
 }
 
-/** Initialize a grid from room dimensions (mm). Room is centered horizontally. */
+/**
+ * Initialize a grid from room dimensions (mm): centered horizontally (no
+ * physical anchor favours either side), but only a single free row above the
+ * walked rectangle vertically — not centered. Row 0 is the sensor's own row
+ * (calibration-space y=0); rows above it are permanently out of the sensor's
+ * cone (behind the mount), so unlike columns, splitting the canvas's spare
+ * rows evenly would waste most of a fixed 6m canvas on space that can never
+ * detect anything, leaving too little for the room's actual depth. One row
+ * is enough to make the near-sensor strip paintable immediately; `recentreGrid`
+ * grows it further, reactively, only if a save shows the user painting into
+ * it (see there for why that's safe to rebalance symmetrically once it
+ * happens).
+ */
 export function initGridFromRoom(
 	roomWidth: number,
 	roomDepth: number,
-): Uint8Array {
+): { grid: Uint8Array; origin: GridOrigin } {
 	const grid = new Uint8Array(GRID_CELL_COUNT);
 
 	const roomCols = Math.ceil(roomWidth / GRID_CELL_MM);
 	const roomRows = Math.ceil(roomDepth / GRID_CELL_MM);
-	const startCol = roomStartCol(roomWidth);
-	const startRow = 0; // sensor is at front wall
+	const startCol = defaultOrigin(roomWidth).col;
+	const verticalSlack = GRID_ROWS - roomRows;
+	const startRow = verticalSlack >= 1 ? 1 : 0;
 
 	for (let r = 0; r < GRID_ROWS; r++) {
 		for (let c = 0; c < GRID_COLS; c++) {
@@ -265,5 +298,67 @@ export function initGridFromRoom(
 		}
 	}
 
-	return grid;
+	return { grid, origin: { col: startCol, row: startRow } };
+}
+
+/**
+ * Rebalance a grid whose painted room has drifted flush against a canvas
+ * edge, using free rows/cols on the OPPOSITE edge — so repeatedly painting
+ * toward one wall doesn't run the room out of canvas on that side while the
+ * far side sits empty and unreachable. Shifts by whole cells only, and only
+ * ever INTO free space, so it can never drop a painted cell: run at apply
+ * time, not continuously, so it only reacts to genuine, already-painted
+ * pressure against an edge rather than pre-emptively guessing.
+ *
+ * Both axes use the same symmetric halfway-shift, including rows — despite
+ * `initGridFromRoom` treating rows asymmetrically (a single fixed buffer,
+ * not centered). That's not a contradiction: the small initial buffer is a
+ * *default*, not a ceiling. If a save shows cells painted right up against
+ * row 0 — the user demonstrably needs more room near the sensor than the
+ * default guessed — rebalancing evenly is the correct reactive response,
+ * exactly as it would be for any other edge. Only the *unprompted* default
+ * favours depth over an near-sensor buffer no one has asked to use yet.
+ *
+ * Returns the SAME grid/origin references (not copies) when there's nothing
+ * to shift, so callers can use reference equality to skip work that only
+ * needs to happen on an actual shift (e.g. resetting the on-device heatmap,
+ * whose cells are indexed by position and would otherwise silently point at
+ * the wrong patch of floor after a shift).
+ */
+export function recentreGrid(
+	grid: Uint8Array,
+	origin: GridOrigin,
+): { grid: Uint8Array; origin: GridOrigin } {
+	if (!gridHasInsideRoom(grid)) return { grid, origin };
+	const bounds = getRawRoomBounds(grid);
+
+	const freeLeft = bounds.minCol;
+	const freeRight = GRID_COLS - 1 - bounds.maxCol;
+	const freeTop = bounds.minRow;
+	const freeBottom = GRID_ROWS - 1 - bounds.maxRow;
+
+	// Halfway toward balanced, floor-rounded. Provably bounded by the smaller
+	// of the two free margins on that axis (both are >= 0 by construction),
+	// so shifting by this amount can never push a painted cell past either
+	// edge — the loop below's bounds check is defense-in-depth, not a
+	// silent-drop path that should ever actually trigger.
+	const dc = Math.floor((freeRight - freeLeft) / 2);
+	const dr = Math.floor((freeBottom - freeTop) / 2);
+	if (dc === 0 && dr === 0) return { grid, origin };
+
+	const shifted = new Uint8Array(GRID_CELL_COUNT);
+	for (let r = 0; r < GRID_ROWS; r++) {
+		for (let c = 0; c < GRID_COLS; c++) {
+			const val = grid[r * GRID_COLS + c];
+			if (val === 0) continue;
+			const nr = r + dr;
+			const nc = c + dc;
+			if (nr < 0 || nr >= GRID_ROWS || nc < 0 || nc >= GRID_COLS) continue;
+			shifted[nr * GRID_COLS + nc] = val;
+		}
+	}
+	return {
+		grid: shifted,
+		origin: { col: origin.col + dc, row: origin.row + dr },
+	};
 }

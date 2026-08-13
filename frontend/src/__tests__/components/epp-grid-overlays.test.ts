@@ -5,23 +5,26 @@ import {
 	CELL_OVERLAY_INTERFERENCE,
 	CELL_ROOM_BIT,
 	cellSetOverlay,
+	type GridOrigin,
 	initGridFromRoom,
 } from "../../lib/grid.js";
 
-function gridWithOverlay(): Uint8Array {
-	const grid = initGridFromRoom(3000, 3000);
+function gridWithOverlay(): { grid: Uint8Array; origin: GridOrigin } {
+	const { grid, origin } = initGridFromRoom(3000, 3000);
 	// pick an inside cell and stamp an interference overlay on it
 	const idx = grid.findIndex((b) => (b & CELL_ROOM_BIT) !== 0);
 	grid[idx] = cellSetOverlay(grid[idx], CELL_OVERLAY_INTERFERENCE);
-	return grid;
+	return { grid, origin };
 }
 
 async function mount(showOverlays: boolean): Promise<EppGrid> {
 	const el = document.createElement("epp-grid") as EppGrid;
 	el.roomWidth = 3000;
 	el.roomDepth = 3000;
+	const { grid, origin } = gridWithOverlay();
+	el.origin = origin;
 	el.perspective = [1, 0, 0, 0, 1, 0, 0, 0, 1];
-	el.grid = gridWithOverlay();
+	el.grid = grid;
 	el.showOverlays = showOverlays;
 	document.body.appendChild(el);
 	await el.updateComplete;

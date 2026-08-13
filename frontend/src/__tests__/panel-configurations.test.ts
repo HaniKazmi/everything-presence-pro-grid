@@ -4,6 +4,7 @@ import type { EPPGridPanel } from "../eppgrid-panel.js";
 import "../eppgrid-panel.js";
 import {
 	CELL_ROOM_BIT,
+	defaultOrigin,
 	GRID_CELL_COUNT,
 	GRID_COLS,
 	GRID_ROWS,
@@ -589,7 +590,19 @@ describe("_loadConfiguration", () => {
 
 		await a._loadConfiguration("Saved");
 
-		expect(a._grid[0]).toBe(CELL_ROOM_BIT);
+		// The template's single room cell sits flush in the canvas corner, so
+		// applyLayout's recentre translates it inward. Assert it survived and
+		// that the origin moved with it (i.e. the cell keeps its real-world
+		// position) rather than pinning its pre-shift index.
+		const painted = Array.from(a._grid as Uint8Array).flatMap(
+			(v: number, i: number) => (v === CELL_ROOM_BIT ? [i] : []),
+		);
+		expect(painted).toHaveLength(1);
+		const base = defaultOrigin(5000);
+		const col = painted[0] % GRID_COLS;
+		const row = Math.floor(painted[0] / GRID_COLS);
+		expect(col - a._origin.col).toBe(0 - base.col);
+		expect(row - a._origin.row).toBe(0 - base.row);
 		expect(a._roomWidth).toBe(5000);
 		expect(a._showConfigurationRestore).toBe(false);
 	});

@@ -110,7 +110,9 @@ async function mountLivePanel(): Promise<EPPGridPanel> {
 		},
 	} as never;
 	const a = el as unknown as Record<string, unknown>;
-	a._grid = initGridFromRoom(3000, 4000);
+	const initial = initGridFromRoom(3000, 4000);
+	a._grid = initial.grid;
+	a._origin = initial.origin;
 	a._zoneConfigs = [
 		{ type: "default", trigger: 5, renew: 3, timeout: 10, handoff_timeout: 3 },
 		null,

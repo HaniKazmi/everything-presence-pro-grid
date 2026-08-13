@@ -88,6 +88,31 @@ export function persistHeatmapEnabled(mac: string, enabled: boolean): void {
 	}
 }
 
+// One-time hint shown the first time a paint stroke touches a cell outside
+// the sensor's reach (out of its 120° cone, or beyond the configured max
+// range) — explains that presence won't be detected there until Max
+// distance is raised. Global (not per-device/per-mac): it's explaining a
+// general concept, not device state, so once acknowledged it stays
+// acknowledged everywhere.
+export const STORAGE_KEY_UNREACHABLE_HINT_DISMISSED =
+	"epp_unreachable_hint_dismissed";
+
+export function isUnreachableHintDismissed(): boolean {
+	try {
+		return localStorage.getItem(STORAGE_KEY_UNREACHABLE_HINT_DISMISSED) === "1";
+	} catch {
+		return false;
+	}
+}
+
+export function persistUnreachableHintDismissed(): void {
+	try {
+		localStorage.setItem(STORAGE_KEY_UNREACHABLE_HINT_DISMISSED, "1");
+	} catch {
+		/* localStorage unavailable */
+	}
+}
+
 // Card-only, per-device heatmap preference for the "toggle on card" mode.
 // Deliberately a SEPARATE key from the panel's STORAGE_KEY_HEATMAP_ENABLED
 // (which is keyed by MAC): the card keeps its own preference keyed by

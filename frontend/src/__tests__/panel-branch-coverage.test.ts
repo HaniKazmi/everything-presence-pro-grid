@@ -29,7 +29,9 @@ function createPanel() {
 		connection: { subscribeMessage: vi.fn().mockResolvedValue(() => {}) },
 	};
 	const a = el as any;
-	a._grid = initGridFromRoom(3000, 4000);
+	const __aInit = initGridFromRoom(3000, 4000);
+	a._grid = __aInit.grid;
+	a._origin = __aInit.origin;
 	a._zoneConfigs = [
 		{ type: "default", trigger: 5, renew: 3, timeout: 10, handoff_timeout: 3 },
 		null,
@@ -113,7 +115,9 @@ function createSettingsView(
 	overrides?: Partial<Record<string, unknown>>,
 ): EppSettingsView {
 	const el = document.createElement("epp-settings-view") as EppSettingsView;
-	el.grid = initGridFromRoom(3000, 4000);
+	const __elInit = initGridFromRoom(3000, 4000);
+	el.grid = __elInit.grid;
+	el.origin = __elInit.origin;
 	el.perspective = [1, 0, 0, 0, 1, 0, 0, 0];
 	el.roomWidth = 3000;
 	el.roomDepth = 4000;
@@ -453,13 +457,14 @@ describe("_renderEditor target rendering branches", () => {
 // _renderLiveGrid: target with no grid position (returns null)
 // =========================================================
 describe("_renderLiveGrid target branches", () => {
-	it("skips targets where mapTargetToGridCell returns null", async () => {
+	it("skips targets whose cell is off-grid (targetCellIndex returns null)", async () => {
+		// The grid origin is always a valid anchor now (see lib/grid.ts's
+		// GridOrigin), so a target can no longer fail to map via "no room" —
+		// only via resolving to a cell outside the fixed 20x20 canvas.
 		const a = createPanel() as any;
-		a._roomWidth = 0; // Will cause mapTargetToGridCell to return null
-		a._roomDepth = 0;
 		a._targets = [
 			{
-				x: 100,
+				x: 999999,
 				y: 200,
 				status: "active" as const,
 				signal: 5,

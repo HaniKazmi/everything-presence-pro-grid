@@ -274,6 +274,16 @@ def websocket_get_config(
 # -- set_setup (perspective calibration) --
 
 
+_CORNER_SCHEMA = vol.Schema(
+    {
+        vol.Required("raw_x"): FINITE_FLOAT_SCHEMA,
+        vol.Required("raw_y"): FINITE_FLOAT_SCHEMA,
+        vol.Optional("offset_side", default=0): FINITE_FLOAT_SCHEMA,
+        vol.Optional("offset_fb", default=0): FINITE_FLOAT_SCHEMA,
+    }
+)
+
+
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "eppgrid/set_setup",
@@ -287,6 +297,14 @@ def websocket_get_config(
         # persisted before the firmware push silently no-ops them.
         vol.Required("room_width"): finite_float(min=0, max=50_000),
         vol.Required("room_depth"): finite_float(min=0, max=50_000),
+        # The 4 raw wizard corner captures the perspective was solved from —
+        # sensor-space mm plus the unreachable-corner wall offsets, in wizard
+        # order (front-left, front-right, back-right, back-left). Optional and
+        # write-only-adjacent: display use only (drawing the walked quad on the
+        # grid so the wizard can show how far a painted extension has
+        # strayed from the measured area) — never fed back into the
+        # homography. Omitted on delete (msg["room_width"] == 0).
+        vol.Optional("corners"): vol.All([_CORNER_SCHEMA], vol.Length(min=4, max=4)),
     }
 )
 @websocket_api.require_admin
@@ -303,11 +321,14 @@ async def websocket_set_setup(
         return
     mac = msg["mac"]
     device_config = manager.store.devices.setdefault(mac, {})
-    device_config["calibration"] = {
+    calibration: dict[str, Any] = {
         "perspective": msg["perspective"],
         "room_width": msg["room_width"],
         "room_depth": msg["room_depth"],
     }
+    if "corners" in msg:
+        calibration["corners"] = msg["corners"]
+    device_config["calibration"] = calibration
     # Clear room layout when calibration changes (grid dimensions may differ)
     device_config.pop("room_layout", None)
     # Store zone_presence flag — true on calibration, false on delete
@@ -351,6 +372,20 @@ async def websocket_set_setup(
         ),
         vol.Required("zone_slots"): _validate_zone_slots,
         vol.Optional("furniture", default=[]): FURNITURE_SCHEMA,
+        # Grid-cell coordinate of cell (0,0)'s top-left corner, in whole
+        # 300mm cells (not mm) — the smallest unit an origin can ever
+        # meaningfully take, since every painted cell sits on that grid.
+        # Bounded to +-(GRID_COLS-1)/+-(GRID_ROWS-1): a room can be shifted
+        # at most one grid-width/height off its default centred position
+        # before every cell falls off the fixed canvas anyway. Omitted by
+        # clients that predate this field; the connection layer falls back
+        # to the historical room_width-derived value in that case.
+        vol.Optional("origin"): vol.Schema(
+            {
+                vol.Required("col"): vol.All(int, vol.Range(min=-(GRID_COLS - 1), max=GRID_COLS - 1)),
+                vol.Required("row"): vol.All(int, vol.Range(min=-(GRID_ROWS - 1), max=GRID_ROWS - 1)),
+            }
+        ),
     }
 )
 @websocket_api.require_admin
@@ -367,11 +402,21 @@ async def websocket_set_room_layout(
         return
     mac = msg["mac"]
     device_config = manager.store.devices.setdefault(mac, {})
-    device_config["room_layout"] = {
+    room_layout: dict[str, Any] = {
         "grid_bytes": msg["grid_bytes"],
         "zone_slots": msg["zone_slots"],
         "furniture": msg.get("furniture", []),
     }
+    # Carry the previous origin forward when this write doesn't specify one
+    # (rather than silently reverting to the room_width-derived default) so
+    # an origin set by a prior recentre/save survives an unrelated layout
+    # write. Omit the key entirely when there has never been one — that is
+    # what tells the connection layer to fall back to the historical
+    # derivation (see device_manager/_connection.py).
+    origin = msg.get("origin", device_config.get("room_layout", {}).get("origin"))
+    if origin is not None:
+        room_layout["origin"] = origin
+    device_config["room_layout"] = room_layout
     await manager.store.async_save()
     # No host gate: the debounced push reads the device at fire time and
     # no-ops safely (marking the mac for the failed-push recovery path)

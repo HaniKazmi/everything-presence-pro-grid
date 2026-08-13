@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	CELL_ROOM_BIT,
+	defaultOrigin,
 	GRID_CELL_COUNT,
 	GRID_CELL_MM,
 	GRID_COLS,
@@ -104,19 +105,20 @@ describe("getSensorRoomPosition", () => {
 
 describe("isCellInSensorRange", () => {
 	it("returns true when fov is null (no calibration)", () => {
-		expect(isCellInSensorRange(5, 5, null, 3000, 6000)).toBe(true);
+		expect(isCellInSensorRange(5, 5, null, defaultOrigin(3000), 6000)).toBe(
+			true,
+		);
 	});
 
 	it("returns true for cell at sensor position", () => {
 		const p = makeSimplePerspective();
 		const fov = computeSensorFov(p)!;
 		// Place cell near sensor position
-		const roomCols = Math.ceil(3000 / GRID_CELL_MM);
-		const startCol = Math.floor((GRID_COLS - roomCols) / 2);
+		const origin = defaultOrigin(3000);
 		// Find the col/row closest to sensor position
-		const col = Math.floor(fov.sensorPos.x / GRID_CELL_MM) + startCol;
+		const col = Math.floor(fov.sensorPos.x / GRID_CELL_MM) + origin.col;
 		const row = Math.floor(fov.sensorPos.y / GRID_CELL_MM);
-		expect(isCellInSensorRange(col, row, fov, 3000, 6000)).toBe(true);
+		expect(isCellInSensorRange(col, row, fov, origin, 6000)).toBe(true);
 	});
 
 	it("returns false for cell beyond max range", () => {
@@ -126,7 +128,9 @@ describe("isCellInSensorRange", () => {
 			dirY: 1, // looking straight ahead
 		};
 		// Cell very far away (row=19, with cell_mm=300 → y = 19.5*300 = 5850)
-		expect(isCellInSensorRange(10, 19, fov, 3000, 1000)).toBe(false);
+		expect(isCellInSensorRange(10, 19, fov, defaultOrigin(3000), 1000)).toBe(
+			false,
+		);
 	});
 
 	it("returns false for cell outside FOV angle", () => {
@@ -136,11 +140,13 @@ describe("isCellInSensorRange", () => {
 			dirY: 1, // looking straight ahead
 		};
 		// Cell far to the side — col 0, row 1 → the angle should be > 60°
-		// roomWidth=3000 → roomCols=10, startCol=5
+		// roomWidth=3000 → roomCols=10, origin.col=5
 		// Cell centre: (0-5+0.5)*300 = -1350, (1+0.5)*300 = 450
 		// Vector from sensor: (-1350-1500, 450-0) = (-2850, 450)
 		// Angle from (0,1): acos(450/sqrt(2850^2+450^2)) ≈ acos(0.156) ≈ 81° > 60°
-		expect(isCellInSensorRange(0, 1, fov, 3000, 6000)).toBe(false);
+		expect(isCellInSensorRange(0, 1, fov, defaultOrigin(3000), 6000)).toBe(
+			false,
+		);
 	});
 
 	it("returns true for cell within FOV angle and range", () => {
@@ -150,28 +156,34 @@ describe("isCellInSensorRange", () => {
 			dirY: 1, // looking straight ahead
 		};
 		// Cell directly ahead — col 10, row 5
-		// roomWidth=3000 → roomCols=10, startCol=5
+		// roomWidth=3000 → roomCols=10, origin.col=5
 		// Cell centre: (10-5+0.5)*300 = 1650, (5+0.5)*300 = 1650
 		// Vector from sensor: (1650-1500, 1650-0) = (150, 1650)
 		// Angle from (0,1): acos(1650/sqrt(150^2+1650^2)) ≈ acos(0.996) ≈ 5° < 60°
-		expect(isCellInSensorRange(10, 5, fov, 3000, 6000)).toBe(true);
+		expect(isCellInSensorRange(10, 5, fov, defaultOrigin(3000), 6000)).toBe(
+			true,
+		);
 	});
 
 	it("returns true when cell is very close to sensor (dist < 1)", () => {
 		const fov: SensorFov = {
-			sensorPos: { x: 1650, y: 150 }, // Near centre of cell (10, 0) with startCol=5
+			sensorPos: { x: 1650, y: 150 }, // Near centre of cell (10, 0) with origin.col=5
 			dirX: 0,
 			dirY: 1,
 		};
-		// roomWidth=3000 → roomCols=10, startCol=5
+		// roomWidth=3000 → roomCols=10, origin.col=5
 		// Cell (10, 0) centre: (10-5+0.5)*300=1650, (0+0.5)*300=150
-		expect(isCellInSensorRange(10, 0, fov, 3000, 6000)).toBe(true);
+		expect(isCellInSensorRange(10, 0, fov, defaultOrigin(3000), 6000)).toBe(
+			true,
+		);
 	});
 });
 
 describe("classifyCellInSensor", () => {
 	it("returns 'in_range' when fov is null (no calibration)", () => {
-		expect(classifyCellInSensor(5, 5, null, 3000, 6000)).toBe("in_range");
+		expect(classifyCellInSensor(5, 5, null, defaultOrigin(3000), 6000)).toBe(
+			"in_range",
+		);
 	});
 
 	it("returns 'in_range' for cell within cone and within maxRangeMm", () => {
@@ -181,7 +193,9 @@ describe("classifyCellInSensor", () => {
 			dirY: 1,
 		};
 		// Cell directly ahead within range (same as isCellInSensorRange "within range" test)
-		expect(classifyCellInSensor(10, 5, fov, 3000, 6000)).toBe("in_range");
+		expect(classifyCellInSensor(10, 5, fov, defaultOrigin(3000), 6000)).toBe(
+			"in_range",
+		);
 	});
 
 	it("returns 'out_of_cone' for cell outside 60° FOV angle", () => {
@@ -191,7 +205,9 @@ describe("classifyCellInSensor", () => {
 			dirY: 1,
 		};
 		// Far to the side — angle from look-direction > 60°
-		expect(classifyCellInSensor(0, 1, fov, 3000, 6000)).toBe("out_of_cone");
+		expect(classifyCellInSensor(0, 1, fov, defaultOrigin(3000), 6000)).toBe(
+			"out_of_cone",
+		);
 	});
 
 	it("returns 'out_of_cone' for cell beyond MAX_RANGE even if angle is fine", () => {
@@ -204,7 +220,9 @@ describe("classifyCellInSensor", () => {
 		// Row 21 with cell size 300mm → y ≈ 21.5 * 300 = 6450mm > 6000.
 		// Even if we pass maxRangeMm=6000, cell is still beyond the cone's
 		// physical cap, so it must classify as out_of_cone (not beyond_max_range).
-		expect(classifyCellInSensor(10, 21, fov, 3000, 6000)).toBe("out_of_cone");
+		expect(classifyCellInSensor(10, 21, fov, defaultOrigin(3000), 6000)).toBe(
+			"out_of_cone",
+		);
 	});
 
 	it("returns 'beyond_max_range' for cell within cone but beyond configured maxRangeMm", () => {
@@ -215,7 +233,7 @@ describe("classifyCellInSensor", () => {
 		};
 		// Cell directly ahead at row 5 → y ≈ 5.5 * 300 = 1650mm from sensor.
 		// Within the 6m cone (physically reachable), but configured max is 1000mm.
-		expect(classifyCellInSensor(10, 5, fov, 3000, 1000)).toBe(
+		expect(classifyCellInSensor(10, 5, fov, defaultOrigin(3000), 1000)).toBe(
 			"beyond_max_range",
 		);
 	});
@@ -227,7 +245,9 @@ describe("classifyCellInSensor", () => {
 			dirY: 1,
 		};
 		// Cell at the sensor's own position — must classify as in_range.
-		expect(classifyCellInSensor(10, 0, fov, 3000, 1)).toBe("in_range");
+		expect(classifyCellInSensor(10, 0, fov, defaultOrigin(3000), 1)).toBe(
+			"in_range",
+		);
 	});
 });
 
@@ -256,25 +276,27 @@ describe("computeMaxRangeMm", () => {
 describe("autoDetectionRange", () => {
 	it("returns 0 when roomWidth <= 0", () => {
 		const grid = new Uint8Array(GRID_CELL_COUNT);
-		expect(autoDetectionRange(0, 3000, null, grid)).toBe(0);
+		expect(autoDetectionRange(0, 3000, null, grid, defaultOrigin(0))).toBe(0);
 	});
 
 	it("returns 0 when roomDepth <= 0", () => {
 		const grid = new Uint8Array(GRID_CELL_COUNT);
-		expect(autoDetectionRange(3000, 0, null, grid)).toBe(0);
+		expect(autoDetectionRange(3000, 0, null, grid, defaultOrigin(3000))).toBe(
+			0,
+		);
 	});
 
 	it("falls back to room dimensions when no perspective", () => {
-		const grid = initGridFromRoom(3000, 4500);
-		const range = autoDetectionRange(3000, 4500, null, grid);
+		const { grid, origin } = initGridFromRoom(3000, 4500);
+		const range = autoDetectionRange(3000, 4500, null, grid, origin);
 		// Fallback: max(3000, 4500)/1000 = 4.5, ceil(4.5*2)/2 = 4.5
 		expect(range).toBe(4.5);
 	});
 
 	it("uses perspective sensor position when available", () => {
-		const grid = initGridFromRoom(3000, 3000);
+		const { grid, origin } = initGridFromRoom(3000, 3000);
 		const p = makeSimplePerspective();
-		const range = autoDetectionRange(3000, 3000, p, grid);
+		const range = autoDetectionRange(3000, 3000, p, grid, origin);
 		expect(range).toBeGreaterThan(0);
 		// Should be rounded up to nearest 0.5m
 		expect(range * 2).toBe(Math.ceil(range * 2));
@@ -282,14 +304,14 @@ describe("autoDetectionRange", () => {
 
 	it("rounds up to nearest 0.5m", () => {
 		// 6000mm room → max dimension = 6000mm = 6.0m → ceil(6*2)/2 = 6.0
-		const grid = initGridFromRoom(6000, 3000);
-		const range = autoDetectionRange(6000, 3000, null, grid);
+		const { grid, origin } = initGridFromRoom(6000, 3000);
+		const range = autoDetectionRange(6000, 3000, null, grid, origin);
 		expect(range).toBe(6.0);
 	});
 
 	it("handles small rooms", () => {
-		const grid = initGridFromRoom(600, 600);
-		const range = autoDetectionRange(600, 600, null, grid);
+		const { grid, origin } = initGridFromRoom(600, 600);
+		const range = autoDetectionRange(600, 600, null, grid, origin);
 		// 600mm = 0.6m → ceil(0.6*2)/2 = ceil(1.2)/2 = 1.0
 		expect(range).toBe(1.0);
 	});
@@ -481,19 +503,21 @@ describe("medianPoint", () => {
 
 describe("getVisibleRoomBounds", () => {
 	it("matches getRoomBounds when fov is null (no calibration)", () => {
-		const grid = initGridFromRoom(3000, 3000);
-		const bounds = getVisibleRoomBounds(grid, null, 3000, 6000);
-		// Without FOV, should include all inside cells + 1-cell padding
-		// Room is 10 cols (5..14), 10 rows (0..9)
+		const { grid, origin } = initGridFromRoom(3000, 3000);
+		const bounds = getVisibleRoomBounds(grid, null, origin, 6000);
+		// Without FOV, should include all inside cells + 1-cell padding.
+		// Room is 10 cols x 10 rows; initGridFromRoom gives it a 1-row buffer
+		// above (see that function's doc comment), so it occupies rows
+		// origin.row..origin.row+9, not row 0..9.
 		const roomCols = Math.ceil(3000 / GRID_CELL_MM);
-		const startCol = Math.floor((GRID_COLS - roomCols) / 2);
-		expect(bounds.minCol).toBe(Math.max(0, startCol - 1));
-		expect(bounds.maxCol).toBe(Math.min(GRID_COLS - 1, startCol + roomCols));
-		expect(bounds.minRow).toBe(0); // row 0 is first inside row, padding goes to max(0, -1) = 0
-		expect(bounds.maxRow).toBe(Math.min(GRID_ROWS - 1, roomCols)); // 10 rows + 1 padding
+		const roomRows = roomCols;
+		expect(bounds.minCol).toBe(Math.max(0, origin.col - 1));
+		expect(bounds.maxCol).toBe(Math.min(GRID_COLS - 1, origin.col + roomCols));
+		expect(bounds.minRow).toBe(Math.max(0, origin.row - 1));
+		expect(bounds.maxRow).toBe(Math.min(GRID_ROWS - 1, origin.row + roomRows));
 	});
 
-	it("keeps beyond-max-range cells in bounds (only out-of-cone cells are excluded)", () => {
+	it("keeps beyond-max-range cells in bounds (only the fold, not the bounds, excludes out-of-cone)", () => {
 		// Create a 6-column, 4-row room with sensor looking straight ahead
 		const grid = new Uint8Array(GRID_CELL_COUNT);
 		// Place room: cols 5-10, rows 0-3
@@ -509,61 +533,44 @@ describe("getVisibleRoomBounds", () => {
 			dirX: 0,
 			dirY: 1,
 		};
+		const origin = defaultOrigin(1800);
 
 		// With full range, bounds should include all cells
-		const fullBounds = getVisibleRoomBounds(grid, fov, 1800, 6000);
+		const fullBounds = getVisibleRoomBounds(grid, fov, origin, 6000);
 		expect(fullBounds.maxCol).toBe(11); // col 10 + 1 padding
 
 		// With very short range (300mm = 1 cell), inside cells beyond that
 		// range are still inside the 120° cone (sensor looks straight ahead,
 		// room is directly in front). They must stay in the visible bounds so
 		// that the "beyond-max-range" decoration can be drawn on them.
-		const shortBounds = getVisibleRoomBounds(grid, fov, 1800, 300);
+		const shortBounds = getVisibleRoomBounds(grid, fov, origin, 300);
 		expect(shortBounds.maxRow).toBe(fullBounds.maxRow);
 		expect(shortBounds.minRow).toBe(fullBounds.minRow);
 		expect(shortBounds.minCol).toBe(fullBounds.minCol);
 		expect(shortBounds.maxCol).toBe(fullBounds.maxCol);
 	});
 
-	it("shrinks bounds when a column has only out-of-FOV cells remaining", () => {
-		// Simulate the user's scenario:
-		// Sensor in top-right corner looking left, FOV doesn't reach far-right columns
+	it("keeps a lone out-of-cone room cell in bounds — a room can extend past the sensor's reach", () => {
 		const grid = new Uint8Array(GRID_CELL_COUNT);
-		// Place room: cols 5-14, rows 0-9
-		for (let r = 0; r < 10; r++) {
-			for (let c = 5; c <= 14; c++) {
-				grid[r * GRID_COLS + c] = CELL_ROOM_BIT;
-			}
-		}
+		const origin = defaultOrigin(3000); // {col: 5, row: 0}
+		const fov: SensorFov = { sensorPos: { x: 1500, y: 0 }, dirX: 0, dirY: 1 };
+		// A normal in-range cell near the sensor, so the grid has *some* room
+		// (otherwise bounds would trivially invert), plus a lone cell at
+		// (col 0, row 1) — confirmed out-of-cone for this exact fov/origin by
+		// classifyCellInSensor's "outside 60° FOV angle" test above.
+		grid[5 * GRID_COLS + 10] = CELL_ROOM_BIT;
+		grid[1 * GRID_COLS + 0] = CELL_ROOM_BIT;
+		expect(classifyCellInSensor(0, 1, fov, origin, 6000)).toBe("out_of_cone");
 
-		// Sensor looking down-left from top-right — cells at far right + bottom are out of FOV
-		const fov: SensorFov = {
-			sensorPos: { x: 2850, y: 150 }, // near col 14, row 0
-			dirX: -0.5,
-			dirY: 0.866, // looking 30° left of straight ahead
-		};
-
-		// Full range — some right-edge cells should be outside the 120° FOV
-		const bounds = getVisibleRoomBounds(grid, fov, 3000, 6000);
-
-		// Now remove all in-range cells from col 14 (paint them grey)
-		// Only out-of-FOV cells should remain in that column
-		for (let r = 0; r < 10; r++) {
-			const idx = r * GRID_COLS + 14;
-			if (isCellInSensorRange(14, r, fov, 3000, 6000)) {
-				grid[idx] = 0; // clear room bit
-			}
-		}
-
-		const shrunkBounds = getVisibleRoomBounds(grid, fov, 3000, 6000);
-		// Column 14 should no longer contribute to bounds since its remaining
-		// cells are all out of FOV
-		expect(shrunkBounds.maxCol).toBeLessThan(bounds.maxCol);
+		const bounds = getVisibleRoomBounds(grid, fov, origin, 6000);
+		// Padded bounds must reach col 0 (raw col 0, padded to max(0, -1)=0)
+		// because that out-of-cone cell is still a real, rendered room cell.
+		expect(bounds.minCol).toBe(0);
 	});
 
 	it("returns inverted bounds when no visible cells exist", () => {
 		const grid = new Uint8Array(GRID_CELL_COUNT);
-		const bounds = getVisibleRoomBounds(grid, null, 3000, 6000);
+		const bounds = getVisibleRoomBounds(grid, null, defaultOrigin(3000), 6000);
 		// No inside cells → minCol > maxCol
 		expect(bounds.minCol).toBeGreaterThan(bounds.maxCol);
 	});
@@ -572,21 +579,21 @@ describe("getVisibleRoomBounds", () => {
 describe("getGridRoomMetrics", () => {
 	it("returns null for empty grid", () => {
 		const grid = new Uint8Array(GRID_CELL_COUNT);
-		expect(getGridRoomMetrics(grid, 3000, null)).toBeNull();
+		expect(getGridRoomMetrics(grid, defaultOrigin(3000), null)).toBeNull();
 	});
 
 	it("returns formatted width and depth", () => {
 		// 3000mm x 1500mm = 10 cols x 5 rows
-		const grid = initGridFromRoom(3000, 1500);
-		const result = getGridRoomMetrics(grid, 3000, null);
+		const { grid, origin } = initGridFromRoom(3000, 1500);
+		const result = getGridRoomMetrics(grid, origin, null);
 		expect(result).not.toBeNull();
 		expect(result!.widthM).toBe(3);
 		expect(result!.depthM).toBe(1.5);
 	});
 
 	it("computes furthest distance without perspective", () => {
-		const grid = initGridFromRoom(3000, 3000);
-		const result = getGridRoomMetrics(grid, 3000, null);
+		const { grid, origin } = initGridFromRoom(3000, 3000);
+		const result = getGridRoomMetrics(grid, origin, null);
 		expect(result).not.toBeNull();
 		// Without perspective, sensor defaults to top-centre
 		// Furthest cell should be in a far corner
@@ -594,16 +601,16 @@ describe("getGridRoomMetrics", () => {
 	});
 
 	it("computes furthest distance with perspective", () => {
-		const grid = initGridFromRoom(3000, 3000);
+		const { grid, origin } = initGridFromRoom(3000, 3000);
 		const p = makeSimplePerspective();
-		const result = getGridRoomMetrics(grid, 3000, p);
+		const result = getGridRoomMetrics(grid, origin, p);
 		expect(result).not.toBeNull();
 		expect(result!.furthestM).toBeGreaterThan(0);
 	});
 
 	it("returns numeric metres values", () => {
-		const grid = initGridFromRoom(1800, 900);
-		const result = getGridRoomMetrics(grid, 1800, null);
+		const { grid, origin } = initGridFromRoom(1800, 900);
+		const result = getGridRoomMetrics(grid, origin, null);
 		expect(result).not.toBeNull();
 		// 1800mm = 6 cols = 1800mm, 900mm = 3 rows = 900mm
 		expect(result!.widthM).toBe(1.8);
@@ -611,7 +618,7 @@ describe("getGridRoomMetrics", () => {
 		expect(typeof result!.furthestM).toBe("number");
 	});
 
-	it("keeps beyond-max-range cells in dimensions (only out-of-cone is excluded)", () => {
+	it("keeps beyond-max-range cells in dimensions (only the furthest-point fold excludes out-of-cone)", () => {
 		// 6-col, 10-row room with sensor at top-centre looking straight ahead.
 		// All room cells are in the 120° cone — a tight configured range must
 		// NOT shrink the reported dimensions, otherwise the numeric label
@@ -622,41 +629,44 @@ describe("getGridRoomMetrics", () => {
 				grid[r * GRID_COLS + c] = CELL_ROOM_BIT;
 			}
 		}
-		const roomWidth = 1800;
+		const origin = defaultOrigin(1800);
 		const fov: SensorFov = {
 			sensorPos: { x: 900, y: 0 },
 			dirX: 0,
 			dirY: 1,
 		};
 
-		const full = getGridRoomMetrics(grid, roomWidth, null);
-		const limited = getGridRoomMetrics(grid, roomWidth, null, fov, 600);
+		const full = getGridRoomMetrics(grid, origin, null);
+		const limited = getGridRoomMetrics(grid, origin, null, fov, 600);
 		expect(limited).not.toBeNull();
 		expect(limited!.depthM).toBe(full!.depthM);
 		expect(limited!.widthM).toBe(full!.widthM);
 		expect(limited!.furthestM).toBeCloseTo(full!.furthestM, 6);
 	});
 
-	it("excludes out-of-cone cells from dimensions", () => {
-		// Sensor at top-centre of the room, looking straight down.  Row 0
-		// sits directly beside the sensor (dot-product is 0 → out of cone),
-		// so dimensions must not include that row.
+	it("includes out-of-cone cells in width/depth — a room can extend past the sensor's reach", () => {
+		// Sensor at top-centre of the room, looking straight down. Row 0 sits
+		// directly beside the sensor (dot-product is 0 → out of cone), but
+		// that cell is still a real, paintable, rendered part of the room, so
+		// dimensions must include it just like any other room cell.
 		const grid = new Uint8Array(GRID_CELL_COUNT);
 		for (let r = 0; r < 10; r++) {
 			for (let c = 5; c <= 14; c++) {
 				grid[r * GRID_COLS + c] = CELL_ROOM_BIT;
 			}
 		}
+		const origin = defaultOrigin(3000);
 		const fov: SensorFov = {
 			sensorPos: { x: 1500, y: 150 },
 			dirX: 0,
 			dirY: 1,
 		};
 
-		const full = getGridRoomMetrics(grid, 3000, null);
-		const coneLimited = getGridRoomMetrics(grid, 3000, null, fov, 6000);
+		const full = getGridRoomMetrics(grid, origin, null);
+		const coneLimited = getGridRoomMetrics(grid, origin, null, fov, 6000);
 		expect(coneLimited).not.toBeNull();
-		expect(coneLimited!.depthM).toBeLessThan(full!.depthM);
+		expect(coneLimited!.depthM).toBe(full!.depthM);
+		expect(coneLimited!.widthM).toBe(full!.widthM);
 	});
 
 	it("classifies each cell at most once (single shared scan)", () => {
@@ -683,7 +693,13 @@ describe("getGridRoomMetrics", () => {
 			dirY: 1,
 		} as SensorFov;
 
-		const result = getGridRoomMetrics(grid, 1800, null, countingFov, 6000);
+		const result = getGridRoomMetrics(
+			grid,
+			defaultOrigin(1800),
+			null,
+			countingFov,
+			6000,
+		);
 		expect(result).not.toBeNull();
 		expect(dirXReads).toBeLessThanOrEqual(insideCells);
 	});
@@ -691,9 +707,10 @@ describe("getGridRoomMetrics", () => {
 
 describe("visibleCellBounds", () => {
 	it("returns unpadded bounds that getVisibleRoomBounds pads by one cell", () => {
-		const grid = initGridFromRoom(3000, 3000);
-		const raw = visibleCellBounds(grid, null, 3000, 6000);
-		const padded = getVisibleRoomBounds(grid, null, 3000, 6000);
+		const { grid } = initGridFromRoom(3000, 3000);
+		const origin = defaultOrigin(3000);
+		const raw = visibleCellBounds(grid, null, origin, 6000);
+		const padded = getVisibleRoomBounds(grid, null, origin, 6000);
 		expect(padded.minCol).toBe(Math.max(0, raw.minCol - 1));
 		expect(padded.maxCol).toBe(Math.min(GRID_COLS - 1, raw.maxCol + 1));
 		expect(padded.minRow).toBe(Math.max(0, raw.minRow - 1));
@@ -705,7 +722,7 @@ describe("visibleCellBounds", () => {
 		grid[2 * GRID_COLS + 9] = CELL_ROOM_BIT;
 		grid[3 * GRID_COLS + 9] = CELL_ROOM_BIT;
 		const seen: [number, number][] = [];
-		visibleCellBounds(grid, null, 600, 6000, (col, row) =>
+		visibleCellBounds(grid, null, defaultOrigin(600), 6000, (col, row) =>
 			seen.push([col, row]),
 		);
 		expect(seen).toEqual([
@@ -716,12 +733,12 @@ describe("visibleCellBounds", () => {
 });
 
 describe("boundsToRoomMm", () => {
-	it("converts cell-space bounds to room-relative mm extents", () => {
-		// 3000mm room → startCol 5. Bounds covering exactly the room
+	it("converts cell-space bounds to calibration-relative mm extents", () => {
+		// 3000mm room → origin.col=5. Bounds covering exactly the room
 		// (cols 5-14, rows 0-9) span 0..3000mm in both axes.
 		const mm = boundsToRoomMm(
 			{ minCol: 5, maxCol: 14, minRow: 0, maxRow: 9 },
-			3000,
+			defaultOrigin(3000),
 		);
 		expect(mm).toEqual({ minX: 0, maxX: 3000, minY: 0, maxY: 3000 });
 	});
@@ -729,10 +746,21 @@ describe("boundsToRoomMm", () => {
 	it("yields negative minX for padded bounds left of the room", () => {
 		const mm = boundsToRoomMm(
 			{ minCol: 4, maxCol: 15, minRow: 0, maxRow: 10 },
-			3000,
+			defaultOrigin(3000),
 		);
 		expect(mm.minX).toBe(-300);
 		expect(mm.maxX).toBe(3300);
 		expect(mm.maxY).toBe(3300);
+	});
+
+	it("offsets minY/maxY by a non-zero origin.row", () => {
+		const mm = boundsToRoomMm(
+			{ minCol: 0, maxCol: 0, minRow: 1, maxRow: 5 },
+			{ col: 0, row: 1 },
+		);
+		// origin.row=1 means calibration-space y=0 is at row 1, so row 1 is
+		// the first row at y>=0.
+		expect(mm.minY).toBe(0);
+		expect(mm.maxY).toBe(1500);
 	});
 });

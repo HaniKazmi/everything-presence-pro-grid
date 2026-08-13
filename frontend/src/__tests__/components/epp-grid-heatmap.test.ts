@@ -5,7 +5,7 @@ import { initGridFromRoom } from "../../lib/grid.js";
 
 /** Full 6000x6000mm room -> every cell (20x20 @ 300mm) has the room bit set. */
 function fullRoomGrid(): Uint8Array {
-	return initGridFromRoom(6000, 6000);
+	return initGridFromRoom(6000, 6000).grid;
 }
 
 async function grid(props: Partial<EppGrid>): Promise<EppGrid> {
@@ -13,6 +13,9 @@ async function grid(props: Partial<EppGrid>): Promise<EppGrid> {
 	Object.assign(el, {
 		roomWidth: 6000,
 		roomDepth: 6000,
+		// A full 6000mm room leaves no vertical slack, so initGridFromRoom
+		// falls back to origin {col:0, row:0} — see its doc comment.
+		origin: { col: 0, row: 0 },
 		grid: fullRoomGrid(),
 		...props,
 	});
@@ -56,11 +59,14 @@ describe("epp-grid heatmap overlay", () => {
 		expect(overlay!.querySelector(".trail")).toBeNull();
 	});
 
-	it("renders no trail svg when the room dimensions are invalid", async () => {
+	it("still resolves a trail after the room's origin shifts (extended/recentred room)", async () => {
+		// A shifted origin must not silently break trail mapping — mm points
+		// are calibration-space and origin-independent by construction (see
+		// lib/grid.ts's GridOrigin), so a non-default origin should resolve
+		// the same points just as well as {col:0, row:0} does.
 		const el = await grid({
 			showHeatmap: true,
-			roomWidth: 0,
-			roomDepth: 0,
+			origin: { col: 3, row: 2 },
 			trails: [
 				[
 					{ x: 1000, y: 1000 },
@@ -69,7 +75,9 @@ describe("epp-grid heatmap overlay", () => {
 			],
 		});
 		const overlay = el.shadowRoot!.querySelector(".heatmap-overlay");
-		expect(overlay!.querySelector(".trail")).toBeNull();
+		const svg = overlay!.querySelector(".trail");
+		expect(svg).not.toBeNull();
+		expect(svg!.querySelector("polyline")).not.toBeNull();
 	});
 
 	it("renders a polyline for a trail with 2+ resolvable points", async () => {

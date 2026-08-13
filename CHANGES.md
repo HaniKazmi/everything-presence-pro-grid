@@ -4,6 +4,26 @@ User-facing changes to Everything Presence Pro Grid. For full release assets and
 firmware downloads, see the
 [GitHub releases page](https://github.com/clintongormley/everything-presence-pro-grid/releases).
 
+## Unreleased
+
+### New features
+
+- **Extend the room after calibrating it.** You no longer have to reach the four
+    corners of the room. Walk the largest rectangle you comfortably can — that is
+    all the calibration needs — then grow the room out to the real walls by
+    painting cells in the Detection zones editor, in any direction including back
+    toward the sensor. Cells you have already painted keep their real-world
+    positions, so zones and furniture stay put as the room grows. The four points
+    you walked are now drawn on the grid as a dashed outline, so you can see how
+    far the room extends beyond what was actually measured.
+- **Paint cells the sensor can't currently see.** Cells outside the sensor's 120°
+    field of view or past its Max distance are still shaded and cross-hatched to
+    show that, but they now take paint like any other cell and can be added to
+    the room and to zones. The first time you paint one, an inline note explains
+    that presence there won't be reported until Max distance is raised — or left
+    on Auto, which follows the painted room by itself. See
+    [Growing the room after calibration](https://clintongormley.github.io/everything-presence-pro-grid/user-guide/detection-zones/#growing-the-room-after-calibration).
+
 ## v1.7.0 — 2026-08-07
 
 ### New features
