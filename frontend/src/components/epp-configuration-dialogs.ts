@@ -38,7 +38,9 @@ export interface ConfigurationEntry {
 /**
  * Configuration backup/restore dialogs.
  *
- * Renders the "backup configuration" name dialog and the x. Pure view component: all persistence stays with the panel /
+ * Renders the "backup configuration" name dialog and the "restore
+ * configuration" card grid (SVG thumbnails plus each saved room's size).
+ * Pure view component: all persistence stays with the panel /
  * GridStateController — the component only emits events:
  *
  *   - `configuration-name-change` (detail: string) — backup name input edits

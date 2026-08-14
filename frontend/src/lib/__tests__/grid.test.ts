@@ -804,6 +804,33 @@ describe("recentreGrid", () => {
 		expect(bounds.maxRow).toBe(17);
 	});
 
+	it("keeps accumulated drift inside the wire schema's origin bound", () => {
+		// Shifts stack on the PREVIOUS origin, so repeatedly extending a room
+		// toward one wall and applying walks the origin outward — past the
+		// ±(GRID_COLS-1) the backend schema originally allowed, which made the
+		// save fail with the new origin already in panel state. Drift is
+		// self-limiting (each cycle grows the room until it fills the canvas,
+		// leaving no margin to shift into); this pins that ceiling against the
+		// bound in websocket_api/_devices.py, which the two must agree on.
+		const BOUND = 3 * GRID_COLS;
+		let grid = gridWithCells([[0, 10]]);
+		let origin = { col: GRID_COLS - 1, row: 10 };
+		for (let i = 0; i < 40; i++) {
+			const shifted = recentreGrid(grid, origin);
+			grid = shifted.grid;
+			origin = shifted.origin;
+			expect(Math.abs(origin.col)).toBeLessThanOrEqual(BOUND);
+			expect(Math.abs(origin.row)).toBeLessThanOrEqual(BOUND);
+			// The user extends the room back to the left edge before re-applying.
+			const b = getRawRoomBounds(grid);
+			const next = new Uint8Array(grid);
+			for (let c = 0; c <= b.maxCol; c++) {
+				next[b.minRow * GRID_COLS + c] = CELL_ROOM_BIT;
+			}
+			grid = next;
+		}
+	});
+
 	it("preserves each cell's real-world position across the shift", () => {
 		const grid = gridWithCells([[0, 5]]);
 		const origin = { col: 2, row: 0 };

@@ -418,16 +418,24 @@ export function getGridRoomMetrics(
 	const depthMm = (bounds.maxRow - bounds.minRow + 1) * GRID_CELL_MM;
 
 	if (!sensorPos) {
-		// No sensor position known — its fallback (top-centre of the visible
-		// width) needs the bounds first, so fold in a second scan. fov must
-		// be null here (a SensorFov always carries sensorPos), making the
+		// No sensor position known — its fallback (the top-centre of the
+		// painted room) needs the bounds first, so fold in a second scan. fov
+		// must be null here (a SensorFov always carries sensorPos), making the
 		// re-scan classification-free.
+		//
+		// Both terms are calibration-space mm, so both go through the origin —
+		// `widthMm / 2` and `0` were only the room's top-centre back when the
+		// room was pinned to calibration (0,0) by a derived origin. A room
+		// extended left of, or toward, the sensor now sits at negative x/y.
+		const centreX =
+			((bounds.minCol + bounds.maxCol + 1) / 2 - origin.col) * GRID_CELL_MM;
+		const topY = (bounds.minRow - origin.row) * GRID_CELL_MM;
 		visibleCellBounds(
 			grid,
 			classifyFov,
 			origin,
 			classifyRange,
-			foldFurthest(widthMm / 2, 0),
+			foldFurthest(centreX, topY),
 		);
 	}
 

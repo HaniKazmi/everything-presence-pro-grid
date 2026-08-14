@@ -538,6 +538,58 @@ class TestWebSocketSetSetup:
 class TestWebSocketSetRoomLayout:
     """Tests for eppgrid/set_room_layout."""
 
+    def _validate(self, origin):
+        """Run a candidate origin through set_room_layout's REAL schema.
+
+        Reads the schema off the registered handler rather than restating it,
+        so this cannot drift from what the WS command actually enforces.
+        """
+        from custom_components.eppgrid.websocket_api import websocket_set_room_layout
+
+        return websocket_set_room_layout._ws_schema(
+            {
+                "id": 1,
+                "type": "eppgrid/set_room_layout",
+                "mac": "AA:BB:CC:DD:EE:FF",
+                "grid_bytes": [1] * 400,
+                "zone_slots": [{"type": "default"}] + [None] * 7,
+                "furniture": [],
+                "origin": origin,
+            }
+        )["origin"]
+
+    def test_origin_accepts_accumulated_recentre_drift(self) -> None:
+        """Origins past one grid-width are legitimate and must validate.
+
+        The panel's auto-recentre adds its shift to the previous origin, so
+        extending a room toward one wall across several applies walks the
+        origin well past +-(GRID_COLS - 1). The old bound rejected those,
+        failing the save after the panel had already committed the origin.
+        """
+        from custom_components.eppgrid.const import GRID_COLS
+
+        # Reachable in two applies from a narrow room pinned to the left edge.
+        assert self._validate({"col": 23, "row": 0}) == {"col": 23, "row": 0}
+        # A room extended toward (and past) the sensor gives negative rows.
+        assert self._validate({"col": -25, "row": -8}) == {"col": -25, "row": -8}
+        assert self._validate({"col": 3 * GRID_COLS, "row": 0})
+
+    def test_origin_still_rejects_junk(self) -> None:
+        """The bound is loose, not absent."""
+        import voluptuous as vol
+
+        from custom_components.eppgrid.const import GRID_COLS
+        from custom_components.eppgrid.const import GRID_ROWS
+
+        with pytest.raises(vol.Invalid):
+            self._validate({"col": 3 * GRID_COLS + 1, "row": 0})
+        with pytest.raises(vol.Invalid):
+            self._validate({"col": 0, "row": -3 * GRID_ROWS - 1})
+        with pytest.raises(vol.Invalid):
+            self._validate({"col": 1.5, "row": 0})
+        with pytest.raises(vol.Invalid):
+            self._validate({"col": 0})
+
     async def test_set_room_layout(self, hass: HomeAssistant, config_entry: MockConfigEntry) -> None:
         """set_room_layout saves layout and pushes to device."""
         from custom_components.eppgrid.const import FIRMWARE_VERSION

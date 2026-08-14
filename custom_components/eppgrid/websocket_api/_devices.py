@@ -375,15 +375,26 @@ async def websocket_set_setup(
         # Grid-cell coordinate of cell (0,0)'s top-left corner, in whole
         # 300mm cells (not mm) — the smallest unit an origin can ever
         # meaningfully take, since every painted cell sits on that grid.
-        # Bounded to +-(GRID_COLS-1)/+-(GRID_ROWS-1): a room can be shifted
-        # at most one grid-width/height off its default centred position
-        # before every cell falls off the fixed canvas anyway. Omitted by
-        # clients that predate this field; the connection layer falls back
-        # to the historical room_width-derived value in that case.
+        #
+        # The bound is deliberately loose. An earlier, tighter one
+        # (+-(GRID_COLS-1)) assumed a room could be shifted at most one
+        # grid-width off its default centred position; that is wrong,
+        # because the panel's auto-recentre (recentreGrid) adds its shift to
+        # the PREVIOUS origin, so repeatedly extending a room toward one
+        # wall and applying accumulates. Extending a narrow room leftwards
+        # crosses +-19 on the second apply and the save then fails
+        # validation with the new origin already committed to panel state —
+        # an error the user cannot clear. Drift is self-limiting (each cycle
+        # grows the room until it fills the canvas, after which no free
+        # margin remains to shift into), so three canvases of slack is far
+        # more than anything reachable while still rejecting junk.
+        #
+        # Omitted by clients that predate this field; the connection layer
+        # falls back to the historical room_width-derived value in that case.
         vol.Optional("origin"): vol.Schema(
             {
-                vol.Required("col"): vol.All(int, vol.Range(min=-(GRID_COLS - 1), max=GRID_COLS - 1)),
-                vol.Required("row"): vol.All(int, vol.Range(min=-(GRID_ROWS - 1), max=GRID_ROWS - 1)),
+                vol.Required("col"): vol.All(int, vol.Range(min=-3 * GRID_COLS, max=3 * GRID_COLS)),
+                vol.Required("row"): vol.All(int, vol.Range(min=-3 * GRID_ROWS, max=3 * GRID_ROWS)),
             }
         ),
     }

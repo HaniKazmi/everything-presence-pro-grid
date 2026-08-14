@@ -233,6 +233,25 @@ describe("render() dispatches to correct view", () => {
 		expect(sv.openAccordions).toBe(a._openAccordions);
 	});
 
+	it("binds everything autoDetectionRange needs to epp-settings-view", () => {
+		// Regression: roomWidth/roomDepth were once dropped here alongside
+		// epp-grid's (which genuinely stopped needing them). The settings view
+		// still does — autoDetectionRange returns 0 when either is <= 0, so
+		// losing them silently makes Auto distance fall back to the 6 m / 16 m
+		// maximums and SAVE those to the device. The component's own tests set
+		// these props directly, so only a panel-level binding check catches it.
+		const a = createPanel() as any;
+		a._view = "settings";
+		a._roomWidth = 3000;
+		a._roomDepth = 4000;
+		seedPanelGrid(a, 3000, 4000);
+		const sv = renderTo(a.render()).querySelector("epp-settings-view") as any;
+		expect(sv.roomWidth).toBe(3000);
+		expect(sv.roomDepth).toBe(4000);
+		expect(sv.origin).toBe(a._origin);
+		expect(sv.grid).toBe(a._grid);
+	});
+
 	it("renders editor view with perspective", () => {
 		const a = createPanel() as any;
 		a._view = "editor";

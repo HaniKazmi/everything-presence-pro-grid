@@ -235,6 +235,13 @@ export class EppSettingsView extends LitElement {
 	@property({ attribute: false }) openAccordions: Set<string> = new Set();
 
 	@property({ attribute: false }) perspective: number[] | null = null;
+	/**
+	 * Calibration-validity flags for `autoDetectionRange`, NOT coordinates —
+	 * the range itself is measured from `grid` + `origin`. `epp-grid` dropped
+	 * its equivalents when the origin became the anchor; these two stay
+	 * because zero here means "never calibrated", which is the one question
+	 * the grid alone cannot answer.
+	 */
 	@property({ type: Number }) roomWidth = 0;
 	@property({ type: Number }) roomDepth = 0;
 	@property({ attribute: false }) origin: GridOrigin = ORIGIN_UNSET;

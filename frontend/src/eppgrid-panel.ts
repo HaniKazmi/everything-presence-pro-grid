@@ -3750,6 +3750,8 @@ export class EPPGridPanel extends LitElement {
           .perspective=${this._perspective}
           .origin=${this._origin}
           .grid=${this._grid}
+          .roomWidth=${this._roomWidth}
+          .roomDepth=${this._roomDepth}
           .saving=${this._saving}
           .dirty=${this._dirty}
           .entitiesConfig=${this._entitiesConfig || {}}
