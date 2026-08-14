@@ -108,15 +108,30 @@ export function getRawRoomBounds(grid: Uint8Array): GridBounds {
 	return { minCol, maxCol, minRow, maxRow };
 }
 
-/** Get room bounds with 1-cell padding around inside cells. */
-export function getRoomBounds(grid: Uint8Array): GridBounds {
-	const { minCol, maxCol, minRow, maxRow } = getRawRoomBounds(grid);
+/**
+ * Grow raw room bounds by the one-cell ring that makes the room extendable:
+ * the padding IS the "paint here to grow" affordance, so it is also the
+ * render window. Empty bounds pass through untouched, keeping the
+ * `minCol > maxCol` empty sentinel intact rather than padding it into a
+ * bogus rectangle.
+ *
+ * Separate from `getRoomBounds` so callers that already hold the raw bounds
+ * (see epp-grid's scan cache) can pad them without a second full-grid scan.
+ */
+export function padRoomBounds(bounds: GridBounds): GridBounds {
+	const { minCol, maxCol, minRow, maxRow } = bounds;
+	if (minCol > maxCol) return bounds;
 	return {
 		minCol: Math.max(0, minCol - 1),
 		maxCol: Math.min(GRID_COLS - 1, maxCol + 1),
 		minRow: Math.max(0, minRow - 1),
 		maxRow: Math.min(GRID_ROWS - 1, maxRow + 1),
 	};
+}
+
+/** Get room bounds with 1-cell padding around inside cells. */
+export function getRoomBounds(grid: Uint8Array): GridBounds {
+	return padRoomBounds(getRawRoomBounds(grid));
 }
 
 /** Returns true if any cell has the inside-room bit set. */
@@ -229,6 +244,15 @@ export interface GridOrigin {
 	col: number;
 	row: number;
 }
+
+/**
+ * Placeholder anchor for a component that has not been handed a real origin
+ * yet (nothing loaded, or an uncalibrated device). Deliberately the canvas
+ * corner rather than `defaultOrigin(someWidth)`: a half-initialised component
+ * should draw somewhere obviously untrue, not somewhere plausibly wrong, and
+ * every consumer should agree on the same placeholder.
+ */
+export const ORIGIN_UNSET: GridOrigin = Object.freeze({ col: 0, row: 0 });
 
 /**
  * The origin used for a freshly-calibrated room with no stored origin yet:

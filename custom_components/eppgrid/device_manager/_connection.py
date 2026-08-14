@@ -17,8 +17,8 @@ from aioesphomeapi import UserService
 from homeassistant.exceptions import HomeAssistantError
 
 from ..const import DEFAULT_PORT
+from ..const import default_origin
 from ..const import GRID_CELL_SIZE_MM
-from ..const import GRID_COLS
 from ..const import ZONES_JSON_MAX
 from ._helpers import _ESPHOME_TO_PYTHON_LOG
 from ._helpers import _expand_zone_slot
@@ -492,10 +492,9 @@ class DeviceConnection:
                     # or never re-saved since): reproduce the historical
                     # centered-on-row-0 placement so old installs are
                     # unaffected.
-                    room_width = cal.get("room_width", 6000.0)
-                    room_cols = max(1, -(-int(room_width) // GRID_CELL_SIZE_MM))
-                    origin_col = (GRID_COLS - room_cols) // 2
-                    origin_row = 0
+                    origin_col, origin_row = default_origin(
+                        cal.get("room_width", 6000.0)
+                    )
                 origin_x = -origin_col * GRID_CELL_SIZE_MM
                 origin_y = -origin_row * GRID_CELL_SIZE_MM
                 await self._client.execute_service(

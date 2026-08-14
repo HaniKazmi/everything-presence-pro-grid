@@ -6,6 +6,7 @@ import {
 	GRID_CELL_MM,
 	GRID_COLS,
 	GRID_ROWS,
+	getRoomBounds,
 	initGridFromRoom,
 } from "../grid.js";
 import { solvePerspective } from "../perspective.js";
@@ -18,7 +19,6 @@ import {
 	computeSensorFov,
 	getGridRoomMetrics,
 	getSensorRoomPosition,
-	getVisibleRoomBounds,
 	isCellInSensorRange,
 	median,
 	medianPoint,
@@ -501,11 +501,17 @@ describe("medianPoint", () => {
 	});
 });
 
-describe("getVisibleRoomBounds", () => {
-	it("matches getRoomBounds when fov is null (no calibration)", () => {
+// The render window is `getRoomBounds` (lib/grid.ts) — plain padded bounds
+// over every inside-room cell, with no sensor-reach input at all. There used
+// to be a second, FOV-aware `getVisibleRoomBounds` here that excluded
+// out-of-cone cells; once a room could be painted past the sensor's cone,
+// excluding them would have made the new cells invisible, so it collapsed
+// into `getRoomBounds`. These tests pin the property that made it collapse:
+// reach must never shrink the window.
+describe("room bounds are independent of sensor reach", () => {
+	it("pads every inside cell by one, whatever the calibration", () => {
 		const { grid, origin } = initGridFromRoom(3000, 3000);
-		const bounds = getVisibleRoomBounds(grid, null, origin, 6000);
-		// Without FOV, should include all inside cells + 1-cell padding.
+		const bounds = getRoomBounds(grid);
 		// Room is 10 cols x 10 rows; initGridFromRoom gives it a 1-row buffer
 		// above (see that function's doc comment), so it occupies rows
 		// origin.row..origin.row+9, not row 0..9.
@@ -515,39 +521,6 @@ describe("getVisibleRoomBounds", () => {
 		expect(bounds.maxCol).toBe(Math.min(GRID_COLS - 1, origin.col + roomCols));
 		expect(bounds.minRow).toBe(Math.max(0, origin.row - 1));
 		expect(bounds.maxRow).toBe(Math.min(GRID_ROWS - 1, origin.row + roomRows));
-	});
-
-	it("keeps beyond-max-range cells in bounds (only the fold, not the bounds, excludes out-of-cone)", () => {
-		// Create a 6-column, 4-row room with sensor looking straight ahead
-		const grid = new Uint8Array(GRID_CELL_COUNT);
-		// Place room: cols 5-10, rows 0-3
-		for (let r = 0; r < 4; r++) {
-			for (let c = 5; c <= 10; c++) {
-				grid[r * GRID_COLS + c] = CELL_ROOM_BIT;
-			}
-		}
-
-		// Sensor at centre of room width, looking ahead (down)
-		const fov: SensorFov = {
-			sensorPos: { x: 900, y: 0 }, // centre of 6-col room (cols 5-10, roomWidth=1800)
-			dirX: 0,
-			dirY: 1,
-		};
-		const origin = defaultOrigin(1800);
-
-		// With full range, bounds should include all cells
-		const fullBounds = getVisibleRoomBounds(grid, fov, origin, 6000);
-		expect(fullBounds.maxCol).toBe(11); // col 10 + 1 padding
-
-		// With very short range (300mm = 1 cell), inside cells beyond that
-		// range are still inside the 120° cone (sensor looks straight ahead,
-		// room is directly in front). They must stay in the visible bounds so
-		// that the "beyond-max-range" decoration can be drawn on them.
-		const shortBounds = getVisibleRoomBounds(grid, fov, origin, 300);
-		expect(shortBounds.maxRow).toBe(fullBounds.maxRow);
-		expect(shortBounds.minRow).toBe(fullBounds.minRow);
-		expect(shortBounds.minCol).toBe(fullBounds.minCol);
-		expect(shortBounds.maxCol).toBe(fullBounds.maxCol);
 	});
 
 	it("keeps a lone out-of-cone room cell in bounds — a room can extend past the sensor's reach", () => {
@@ -562,15 +535,13 @@ describe("getVisibleRoomBounds", () => {
 		grid[1 * GRID_COLS + 0] = CELL_ROOM_BIT;
 		expect(classifyCellInSensor(0, 1, fov, origin, 6000)).toBe("out_of_cone");
 
-		const bounds = getVisibleRoomBounds(grid, fov, origin, 6000);
 		// Padded bounds must reach col 0 (raw col 0, padded to max(0, -1)=0)
 		// because that out-of-cone cell is still a real, rendered room cell.
-		expect(bounds.minCol).toBe(0);
+		expect(getRoomBounds(grid).minCol).toBe(0);
 	});
 
-	it("returns inverted bounds when no visible cells exist", () => {
-		const grid = new Uint8Array(GRID_CELL_COUNT);
-		const bounds = getVisibleRoomBounds(grid, null, defaultOrigin(3000), 6000);
+	it("returns inverted bounds when no cells exist", () => {
+		const bounds = getRoomBounds(new Uint8Array(GRID_CELL_COUNT));
 		// No inside cells → minCol > maxCol
 		expect(bounds.minCol).toBeGreaterThan(bounds.maxCol);
 	});
@@ -706,15 +677,25 @@ describe("getGridRoomMetrics", () => {
 });
 
 describe("visibleCellBounds", () => {
-	it("returns unpadded bounds that getVisibleRoomBounds pads by one cell", () => {
+	it("returns the same unpadded bounds getRoomBounds pads by one cell", () => {
 		const { grid } = initGridFromRoom(3000, 3000);
 		const origin = defaultOrigin(3000);
 		const raw = visibleCellBounds(grid, null, origin, 6000);
-		const padded = getVisibleRoomBounds(grid, null, origin, 6000);
+		const padded = getRoomBounds(grid);
 		expect(padded.minCol).toBe(Math.max(0, raw.minCol - 1));
 		expect(padded.maxCol).toBe(Math.min(GRID_COLS - 1, raw.maxCol + 1));
 		expect(padded.minRow).toBe(Math.max(0, raw.minRow - 1));
 		expect(padded.maxRow).toBe(Math.min(GRID_ROWS - 1, raw.maxRow + 1));
+	});
+
+	it("returns bounds unaffected by fov, range, or the callback", () => {
+		// Classification only gates the callback, never the bounds — which is
+		// what lets bounds-only callers skip it altogether.
+		const { grid, origin } = initGridFromRoom(3000, 3000);
+		const fov: SensorFov = { sensorPos: { x: 1500, y: 0 }, dirX: 0, dirY: 1 };
+		const bare = visibleCellBounds(grid, null, origin, 6000);
+		expect(visibleCellBounds(grid, fov, origin, 300)).toEqual(bare);
+		expect(visibleCellBounds(grid, fov, origin, 6000, () => {})).toEqual(bare);
 	});
 
 	it("invokes the per-cell callback once per visible cell", () => {

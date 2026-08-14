@@ -137,12 +137,7 @@ export interface ParsedConfig {
 	settings: ParsedSettings;
 }
 
-/**
- * Parse calibration from raw config object.
- *
- * @param config Raw config object from backend
- * @returns Parsed calibration data
- */
+/** Strict finite-number guard — no string coercion (cf. `toFiniteNumber`). */
 function isFiniteNumber(v: unknown): v is number {
 	return typeof v === "number" && Number.isFinite(v);
 }
@@ -170,13 +165,19 @@ function parseCorners(raw: unknown): WizardCorner[] | null {
 	return corners;
 }
 
+/**
+ * Parse calibration from raw config object.
+ *
+ * @param config Raw config object from backend
+ * @returns Parsed calibration data
+ */
 export function parseCalibration(config: any): ParsedCalibration {
 	const cal = config?.calibration;
 	const persp = cal?.perspective;
 	const valid =
 		Array.isArray(persp) &&
 		persp.length === 8 &&
-		persp.every((c) => typeof c === "number" && Number.isFinite(c)) &&
+		persp.every(isFiniteNumber) &&
 		persp.some((c) => Math.abs(c) > 1e-9);
 	if (valid && cal.room_width > 0) {
 		return {

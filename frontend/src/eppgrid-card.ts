@@ -749,8 +749,6 @@ export class EppGridCard extends LitElement {
 				.grid=${parsed.grid}
 				.zoneConfigs=${parsed.zoneConfigs}
 				.targets=${(data?.targets ?? []) as never}
-				.roomWidth=${parsed.calibration.roomWidth}
-				.roomDepth=${parsed.calibration.roomDepth}
 				.origin=${parsed.origin}
 				.perspective=${parsed.calibration.perspective}
 				.furniture=${cfg.show_furniture ? parsed.furniture : []}

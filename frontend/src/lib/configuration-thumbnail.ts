@@ -9,7 +9,6 @@ import {
 	CELL_OVERLAY_SUPPRESS,
 	cellIsInside,
 	cellOverlay,
-	defaultOrigin,
 	GRID_CELL_MM,
 	GRID_COLS,
 	type GridOrigin,
@@ -35,10 +34,8 @@ let _thumbnailRenderSeq = 0;
 export function renderConfigurationThumbnail(
 	grid: number[],
 	zoneConfigs: (ZoneConfig | null)[],
-	roomWidth: number,
-	_roomDepth: number,
 	furniture: FurnitureItem[],
-	origin?: GridOrigin | null,
+	origin: GridOrigin,
 ): SVGTemplateResult {
 	const u8 = grid instanceof Uint8Array ? grid : new Uint8Array(grid);
 	const bounds = getRoomBounds(u8);
@@ -123,15 +120,11 @@ export function renderConfigurationThumbnail(
 
 	// Furniture: convert mm positions to grid-cell units relative to room
 	// bounds, against the anchor the configuration was painted with. Both axes
-	// need it: `origin.row` is only 0 for configurations saved before the room
-	// became extendable, which is exactly when the fallback applies (see
-	// grid-state-controller.ts's loadConfiguration for the same convention).
-	const anchor = origin ?? defaultOrigin(roomWidth);
-
+	// matter — a room extended toward the sensor has a non-zero origin.row.
 	const furnitureElements: SVGTemplateResult[] = [];
 	for (const item of furniture) {
-		const fx = item.x / GRID_CELL_MM + anchor.col - minCol;
-		const fy = item.y / GRID_CELL_MM + anchor.row - minRow;
+		const fx = item.x / GRID_CELL_MM + origin.col - minCol;
+		const fy = item.y / GRID_CELL_MM + origin.row - minRow;
 		const fw = item.width / GRID_CELL_MM;
 		const fh = item.height / GRID_CELL_MM;
 		const cx = fx + fw / 2;

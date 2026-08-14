@@ -1,6 +1,7 @@
 import { html, nothing, render } from "lit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { EPPGridPanel } from "../eppgrid-panel.js";
+import { seedElementGrid, seedPanelGrid } from "./helpers/seed-grid.js";
 import "../eppgrid-panel.js";
 import "../components/epp-live-sidebar.js";
 import "../components/epp-zone-sidebar.js";
@@ -111,8 +112,6 @@ function createSettingsView(
 	const el = document.createElement("epp-settings-view") as EppSettingsView;
 	el.grid = new Uint8Array(GRID_CELL_COUNT);
 	el.perspective = [1, 0, 0, 0, 1, 0, 0, 0];
-	el.roomWidth = 3000;
-	el.roomDepth = 4000;
 	el.openAccordions = new Set();
 	el.entitiesConfig = {};
 
@@ -160,13 +159,9 @@ function createWizard(overrides?: Partial<Record<string, unknown>>): EppWizard {
 
 function createGrid(overrides?: Partial<Record<string, unknown>>): EppGrid {
 	const el = document.createElement("epp-grid") as EppGrid;
-	const __elInit = initGridFromRoom(3000, 4000);
-	el.grid = __elInit.grid;
-	el.origin = __elInit.origin;
+	seedElementGrid(el);
 	el.zoneConfigs = new Array(7).fill(null);
 	el.targets = [];
-	el.roomWidth = 3000;
-	el.roomDepth = 4000;
 	el.perspective = [1, 0, 0, 0, 1, 0, 0, 0];
 	el.furniture = [];
 	el.localize = Object.assign(((k: string) => k) as typeof el.localize, {
@@ -243,9 +238,7 @@ describe("render() dispatches to correct view", () => {
 		a._view = "editor";
 		a._perspective = [1, 0, 0, 0, 1, 0, 0, 0];
 		// Need a grid with some room cells for proper rendering
-		const __aInit = initGridFromRoom(3000, 4000);
-		a._grid = __aInit.grid;
-		a._origin = __aInit.origin;
+		seedPanelGrid(a);
 		const c = renderTo(a.render());
 		const grid = c.querySelector("epp-grid") as any;
 		expect(grid).not.toBeNull();
@@ -267,9 +260,7 @@ describe("render() dispatches to correct view", () => {
 		const a = createPanel() as any;
 		a._view = "editor";
 		a._isMobile = true;
-		const __aInit = initGridFromRoom(3000, 4000);
-		a._grid = __aInit.grid;
-		a._origin = __aInit.origin;
+		seedPanelGrid(a);
 		const c = renderTo(a._renderEditor());
 		// Unified editor-shell with epp-sheet present for both mobile and desktop.
 		const sheet = c.querySelector("epp-sheet");
@@ -294,9 +285,7 @@ describe("render() dispatches to correct view", () => {
 		const a = createPanel() as any;
 		a._view = "editor";
 		// _isMobile defaults to false (happy-dom matchMedia matches:false).
-		const __aInit = initGridFromRoom(3000, 4000);
-		a._grid = __aInit.grid;
-		a._origin = __aInit.origin;
+		seedPanelGrid(a);
 		const c = renderTo(a._renderEditor());
 		// Both desktop and mobile now use .editor-shell + epp-sheet.
 		expect(c.querySelector(".editor-shell")).not.toBeNull();
@@ -315,9 +304,7 @@ describe("render() dispatches to correct view", () => {
 		const a = createPanel() as any;
 		a._view = "editor";
 		a._isMobile = true;
-		const __aInit = initGridFromRoom(3000, 4000);
-		a._grid = __aInit.grid;
-		a._origin = __aInit.origin;
+		seedPanelGrid(a);
 		const c = renderTo(a._renderEditor());
 		const furnitureTab = [
 			...c.querySelectorAll<HTMLButtonElement>(".sidebar-tabs .sidebar-tab"),
@@ -332,9 +319,7 @@ describe("render() dispatches to correct view", () => {
 		const a = createPanel() as any;
 		a._view = "editor";
 		a._isMobile = true;
-		const __aInit = initGridFromRoom(3000, 4000);
-		a._grid = __aInit.grid;
-		a._origin = __aInit.origin;
+		seedPanelGrid(a);
 		// Clean: no actions slot content.
 		a._dirty = false;
 		let c = renderTo(a._renderEditor());
@@ -351,9 +336,7 @@ describe("render() dispatches to correct view", () => {
 		const a = createPanel() as any;
 		a._view = "editor";
 		a._isMobile = true;
-		const __aInit = initGridFromRoom(3000, 4000);
-		a._grid = __aInit.grid;
-		a._origin = __aInit.origin;
+		seedPanelGrid(a);
 		a._dirty = true;
 		// Editing a zone name focuses a text input → the soft keyboard rises and
 		// the pinned Save/Cancel bar would cover the field. It hides while a text
@@ -414,9 +397,7 @@ describe("render() dispatches to correct view", () => {
 		const a = createPanel() as any;
 		a._view = "editor";
 		a._isMobile = true;
-		const __aInit = initGridFromRoom(3000, 4000);
-		a._grid = __aInit.grid;
-		a._origin = __aInit.origin;
+		seedPanelGrid(a);
 		const c = renderTo(a._renderEditor());
 		const sheet = c.querySelector("epp-sheet") as HTMLElement;
 		// The sheet can no longer collapse (the handle is a non-interactive grab
@@ -434,9 +415,7 @@ describe("render() dispatches to correct view", () => {
 		const a = createPanel() as any;
 		a._view = "editor";
 		a._isMobile = true;
-		const __aInit = initGridFromRoom(3000, 4000);
-		a._grid = __aInit.grid;
-		a._origin = __aInit.origin;
+		seedPanelGrid(a);
 		const c = renderTo(a._renderEditor());
 		const sheet = c.querySelector("epp-sheet") as HTMLElement;
 		expect(sheet).not.toBeNull();
@@ -464,9 +443,7 @@ describe("render() dispatches to correct view", () => {
 		const a = createPanel() as any;
 		a._view = "editor";
 		a._isMobile = true;
-		const __aInit = initGridFromRoom(3000, 4000);
-		a._grid = __aInit.grid;
-		a._origin = __aInit.origin;
+		seedPanelGrid(a);
 		const c = renderTo(a._renderEditor());
 		// Unified editor-shell: grid lives in .editor-shell .grid-container.
 		const grid = c.querySelector(
@@ -492,9 +469,7 @@ describe("render() dispatches to correct view", () => {
 		const a = createPanel() as any;
 		a._view = "editor";
 		a._isMobile = true;
-		const __aInit = initGridFromRoom(3000, 4000);
-		a._grid = __aInit.grid;
-		a._origin = __aInit.origin;
+		seedPanelGrid(a);
 		const c = renderTo(a._renderEditor());
 		const panel = c.querySelector(".panel") as HTMLElement;
 		expect(panel).not.toBeNull();
@@ -512,9 +487,7 @@ describe("render() dispatches to correct view", () => {
 		const a = createPanel() as any;
 		a._view = "editor";
 		a._isMobile = false;
-		const __aInit = initGridFromRoom(3000, 4000);
-		a._grid = __aInit.grid;
-		a._origin = __aInit.origin;
+		seedPanelGrid(a);
 		a._dirty = false;
 		const c = renderTo(a._renderEditor());
 		const sheet = c.querySelector("epp-sheet");
@@ -526,9 +499,7 @@ describe("render() dispatches to correct view", () => {
 		const a = createPanel() as any;
 		a._view = "editor";
 		a._isMobile = false;
-		const __aInit = initGridFromRoom(3000, 4000);
-		a._grid = __aInit.grid;
-		a._origin = __aInit.origin;
+		seedPanelGrid(a);
 		a._dirty = false;
 		const c = renderTo(a._renderEditor());
 		expect(c.querySelector('[slot="actions"] .save-cancel-bar')).not.toBeNull();
@@ -538,9 +509,7 @@ describe("render() dispatches to correct view", () => {
 		const a = createPanel() as any;
 		a._view = "editor";
 		a._isMobile = true;
-		const __aInit = initGridFromRoom(3000, 4000);
-		a._grid = __aInit.grid;
-		a._origin = __aInit.origin;
+		seedPanelGrid(a);
 		a._dirty = false;
 		const c = renderTo(a._renderEditor());
 		expect(c.querySelector('[slot="actions"]')).toBeNull();
@@ -551,9 +520,7 @@ describe("render() dispatches to correct view", () => {
 		const desk = createPanel() as any;
 		desk._view = "editor";
 		desk._isMobile = false;
-		const __deskInit = initGridFromRoom(3000, 4000);
-		desk._grid = __deskInit.grid;
-		desk._origin = __deskInit.origin;
+		seedPanelGrid(desk);
 		desk._sidebarTab = "zones";
 		desk._showDebugLog = true; // expand the log so .debug-log-container renders
 		const cd = renderTo(desk._renderEditor());
@@ -563,9 +530,7 @@ describe("render() dispatches to correct view", () => {
 		const mob = createPanel() as any;
 		mob._view = "editor";
 		mob._isMobile = true;
-		const __mobInit = initGridFromRoom(3000, 4000);
-		mob._grid = __mobInit.grid;
-		mob._origin = __mobInit.origin;
+		seedPanelGrid(mob);
 		mob._sidebarTab = "zones";
 		mob._showDebugLog = true; // would produce the element if called — must NOT
 		const cm = renderTo(mob._renderEditor());
@@ -622,9 +587,7 @@ describe("render() handles offline device", () => {
 		const a = createPanel() as any;
 		a._view = "live";
 		a._perspective = [1, 0, 0, 0, 1, 0, 0, 0];
-		const __aInit = initGridFromRoom(3000, 4000);
-		a._grid = __aInit.grid;
-		a._origin = __aInit.origin;
+		seedPanelGrid(a);
 		a._devices = [
 			{
 				mac: "AA:BB:CC:DD:EE:01",
@@ -1144,9 +1107,7 @@ describe("_renderLiveOverview", () => {
 	it("renders live overview with perspective", () => {
 		const a = createPanel() as any;
 		a._perspective = [1, 0, 0, 0, 1, 0, 0, 0];
-		const __aInit = initGridFromRoom(3000, 4000);
-		a._grid = __aInit.grid;
-		a._origin = __aInit.origin;
+		seedPanelGrid(a);
 		const c = renderTo(a._renderLiveOverview());
 		expect(c.querySelector("epp-grid")).not.toBeNull();
 		expect(c.querySelector("epp-live-sidebar")).not.toBeNull();
@@ -1197,9 +1158,7 @@ describe("_renderLiveOverview", () => {
 	it("live overview uses the shared card shell: kebab in peek, no save footer", async () => {
 		const a = createPanel() as any;
 		a._perspective = [1, 0, 0, 0, 1, 0, 0, 0];
-		const __aInit = initGridFromRoom(3000, 4000);
-		a._grid = __aInit.grid;
-		a._origin = __aInit.origin;
+		seedPanelGrid(a);
 		a._isMobile = false;
 		const c = renderTo(a._renderLiveOverview());
 		const sheet = c.querySelector("epp-sheet.live-controls");
@@ -1234,9 +1193,7 @@ describe("_renderLiveOverview", () => {
 		a._selectedMac = "AA:BB:CC:DD:EE:01";
 		a._view = "live";
 		a._perspective = [1, 0, 0, 0, 1, 0, 0, 0];
-		const __aInit = initGridFromRoom(3000, 4000);
-		a._grid = __aInit.grid;
-		a._origin = __aInit.origin;
+		seedPanelGrid(a);
 		await el.updateComplete;
 
 		const grid = el.shadowRoot!.querySelector("epp-grid") as EppGrid;
@@ -1259,9 +1216,7 @@ describe("_renderLiveOverview", () => {
 describe("_renderLiveGrid", () => {
 	it("renders a grid with the panel state bound", () => {
 		const a = createPanel() as any;
-		const __aInit = initGridFromRoom(3000, 4000);
-		a._grid = __aInit.grid;
-		a._origin = __aInit.origin;
+		seedPanelGrid(a);
 		a._targets = [
 			{
 				x: 1500,
@@ -1276,16 +1231,15 @@ describe("_renderLiveGrid", () => {
 		const grid = c.querySelector("epp-grid") as any;
 		expect(grid).not.toBeNull();
 		expect(grid.grid).toBe(a._grid);
-		expect(grid.roomWidth).toBe(3000);
-		expect(grid.roomDepth).toBe(4000);
+		// The grid is anchored by `origin`, not by room dimensions — those stopped
+		// being part of the coordinate system when the room became extendable.
+		expect(grid.origin).toBe(a._origin);
 		expect(grid.maxGridPx).toBe(480);
 	});
 
 	it("passes targets through to epp-grid", () => {
 		const a = createPanel() as any;
-		const __aInit = initGridFromRoom(3000, 4000);
-		a._grid = __aInit.grid;
-		a._origin = __aInit.origin;
+		seedPanelGrid(a);
 		a._targets = [
 			{
 				x: 1500,
@@ -1318,7 +1272,6 @@ describe("_renderGridDimensions (via EppGrid)", () => {
 	it("returns nothing when no metrics", () => {
 		const a = createGrid({
 			grid: new Uint8Array(GRID_CELL_COUNT),
-			roomWidth: 0,
 			perspective: null,
 		}) as any;
 		expect(a._renderGridDimensions(null)).toBe(nothing);
@@ -1635,9 +1588,7 @@ describe("_renderEditor", () => {
 		const a = createPanel() as any;
 		a._view = "editor";
 		a._sidebarTab = "zones";
-		const __aInit = initGridFromRoom(3000, 4000);
-		a._grid = __aInit.grid;
-		a._origin = __aInit.origin;
+		seedPanelGrid(a);
 		const c = renderTo(a._renderEditor());
 		expect(c.querySelector("epp-zone-sidebar")).not.toBeNull();
 		expect(c.querySelector("epp-furniture-sidebar")).toBeNull();
@@ -1650,9 +1601,7 @@ describe("_renderEditor", () => {
 		a._sidebarTab = "zones";
 		a._roomWidth = 3000;
 		a._roomDepth = 4000;
-		const __aInit = initGridFromRoom(3000, 4000);
-		a._grid = __aInit.grid;
-		a._origin = __aInit.origin;
+		seedPanelGrid(a);
 		a._targets = [
 			{
 				x: 1500,
@@ -1685,9 +1634,7 @@ describe("_renderEditor", () => {
 		const a = createPanel() as any;
 		a._view = "editor";
 		a._sidebarTab = "furniture";
-		const __aInit = initGridFromRoom(3000, 4000);
-		a._grid = __aInit.grid;
-		a._origin = __aInit.origin;
+		seedPanelGrid(a);
 		const c = renderTo(a._renderEditor());
 		expect(c.querySelector("epp-furniture-sidebar")).not.toBeNull();
 		expect(c.querySelector("epp-zone-sidebar")).toBeNull();
@@ -1697,9 +1644,7 @@ describe("_renderEditor", () => {
 		const a = createPanel() as any;
 		a._view = "editor";
 		a._showConfigurationBackup = true;
-		const __aInit = initGridFromRoom(3000, 4000);
-		a._grid = __aInit.grid;
-		a._origin = __aInit.origin;
+		seedPanelGrid(a);
 		const c = renderTo(a.render());
 		expect(c.querySelector("epp-grid")).not.toBeNull();
 		const dialogs = c.querySelector("epp-configuration-dialogs") as any;
@@ -1711,9 +1656,7 @@ describe("_renderEditor", () => {
 		const a = createPanel() as any;
 		a._view = "editor";
 		a._showConfigurationRestore = true;
-		const __aInit = initGridFromRoom(3000, 4000);
-		a._grid = __aInit.grid;
-		a._origin = __aInit.origin;
+		seedPanelGrid(a);
 		const c = renderTo(a.render());
 		const dialogs = c.querySelector("epp-configuration-dialogs") as any;
 		expect(dialogs).not.toBeNull();
@@ -1724,9 +1667,7 @@ describe("_renderEditor", () => {
 		const a = createPanel() as any;
 		a._view = "editor";
 		a._showUnsavedDialog = true;
-		const __aInit = initGridFromRoom(3000, 4000);
-		a._grid = __aInit.grid;
-		a._origin = __aInit.origin;
+		seedPanelGrid(a);
 		const c = renderTo(a.render());
 		const dialog = c.querySelector("epp-dialog[open]");
 		expect(dialog).not.toBeNull();
@@ -1738,9 +1679,7 @@ describe("_renderEditor", () => {
 	it("renders editor with targets", () => {
 		const a = createPanel() as any;
 		a._view = "editor";
-		const __aInit = initGridFromRoom(3000, 4000);
-		a._grid = __aInit.grid;
-		a._origin = __aInit.origin;
+		seedPanelGrid(a);
 		a._targets = [
 			{
 				x: 1500,
@@ -1776,9 +1715,7 @@ describe("_renderEditor", () => {
 	it("renders editor with frozen bounds during painting", () => {
 		const a = createPanel() as any;
 		a._view = "editor";
-		const __aInit = initGridFromRoom(3000, 4000);
-		a._grid = __aInit.grid;
-		a._origin = __aInit.origin;
+		seedPanelGrid(a);
 		a._frozenBounds = { minCol: 5, maxCol: 15, minRow: 2, maxRow: 12 };
 		const c = renderTo(a._renderEditor());
 		const grid = c.querySelector("epp-grid") as any;

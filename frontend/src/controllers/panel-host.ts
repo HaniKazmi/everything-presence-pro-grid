@@ -46,7 +46,7 @@ export interface PanelHost extends ReactiveControllerHost {
 		minRow: number;
 		maxRow: number;
 	} | null;
-	_getVisibleRoomBounds: () => {
+	_getRoomBounds: () => {
 		minCol: number;
 		maxCol: number;
 		minRow: number;

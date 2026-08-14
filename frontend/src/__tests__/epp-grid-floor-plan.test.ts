@@ -9,8 +9,6 @@ function mountGrid(floorPlan?: string, opacity = 1): Promise<EppGrid> {
 	const initial = initGridFromRoom(3000, 2000);
 	el.grid = initial.grid;
 	el.origin = initial.origin;
-	el.roomWidth = 3000;
-	el.roomDepth = 2000;
 	el.perspective = [1, 0, 0, 0, 1, 0, 0, 0];
 	el.plain = true;
 	el.fadeUncovered = true;
@@ -43,7 +41,7 @@ describe("epp-grid floor plan", () => {
 			withPlan.shadowRoot!.querySelectorAll<HTMLElement>(".cell"),
 		);
 		// At least one rendered in-room cell is transparent (was room-colour fill).
-		expect(cells.some((c) => c.style.background.includes("transparent"))).toBe(
+		expect(cells.some((c) => c.style.backgroundColor === "transparent")).toBe(
 			true,
 		);
 		document.body.replaceChildren();
@@ -81,7 +79,7 @@ describe("epp-grid floor plan", () => {
 		const cells = Array.from(
 			el.shadowRoot!.querySelectorAll<HTMLElement>(".cell"),
 		);
-		expect(cells.some((c) => c.style.background.includes("transparent"))).toBe(
+		expect(cells.some((c) => c.style.backgroundColor === "transparent")).toBe(
 			true,
 		);
 		document.body.replaceChildren();

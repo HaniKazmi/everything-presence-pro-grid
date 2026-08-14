@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Wrap the room-geometry scanners in spies (pass-through to the real
 // implementations) so we can count full-grid scans per render. Every epp-grid
-// render used to run ~4 of them — getVisibleRoomBounds (400× classify),
+// render used to run ~4 of them — the FOV-aware bounds (400× classify),
 // _renderVisibleCells (400× classify) and getGridRoomMetrics (2 more passes)
 // — on every live tick and every painted cell.
 vi.mock("../../lib/room-geometry.js", async (importOriginal) => {
@@ -11,7 +11,6 @@ vi.mock("../../lib/room-geometry.js", async (importOriginal) => {
 	return {
 		...actual,
 		classifyCellInSensor: vi.fn(actual.classifyCellInSensor),
-		getVisibleRoomBounds: vi.fn(actual.getVisibleRoomBounds),
 		getGridRoomMetrics: vi.fn(actual.getGridRoomMetrics),
 	};
 });
@@ -22,7 +21,6 @@ import { initGridFromRoom } from "../../lib/grid.js";
 import {
 	classifyCellInSensor,
 	getGridRoomMetrics,
-	getVisibleRoomBounds,
 } from "../../lib/room-geometry.js";
 import type { Target } from "../../types.js";
 
@@ -53,7 +51,6 @@ function createGrid(overrides: Record<string, any> = {}): EppGrid {
 
 function clearSpies(): void {
 	vi.mocked(classifyCellInSensor).mockClear();
-	vi.mocked(getVisibleRoomBounds).mockClear();
 	vi.mocked(getGridRoomMetrics).mockClear();
 }
 
@@ -78,7 +75,6 @@ describe("epp-grid full-grid scan caching", () => {
 		await el.updateComplete;
 
 		expect(classifyCellInSensor).not.toHaveBeenCalled();
-		expect(getVisibleRoomBounds).not.toHaveBeenCalled();
 		expect(getGridRoomMetrics).not.toHaveBeenCalled();
 
 		document.body.removeChild(el);

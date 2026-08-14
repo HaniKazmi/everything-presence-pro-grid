@@ -19,8 +19,6 @@ function gridWithOverlay(): { grid: Uint8Array; origin: GridOrigin } {
 
 async function mount(showOverlays: boolean): Promise<EppGrid> {
 	const el = document.createElement("epp-grid") as EppGrid;
-	el.roomWidth = 3000;
-	el.roomDepth = 3000;
 	const { grid, origin } = gridWithOverlay();
 	el.origin = origin;
 	el.perspective = [1, 0, 0, 0, 1, 0, 0, 0, 1];

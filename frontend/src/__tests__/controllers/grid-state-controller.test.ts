@@ -90,7 +90,7 @@ function mockHost(overrides: Record<string, any> = {}) {
 		hass: {
 			callWS: vi.fn().mockResolvedValue({}),
 		},
-		_getVisibleRoomBounds() {
+		_getRoomBounds() {
 			return getRoomBounds(this._grid);
 		},
 		// Zone-engine reset hooks (PanelHost contract) — spies so the wiring
@@ -486,12 +486,14 @@ describe("GridStateController", () => {
 						zones: [{ name: "Zone 1", color: ZONE_COLORS[0], type: "default" }],
 						roomWidth: 3000,
 						roomDepth: 4000,
+						origin: defaultOrigin(3000),
 					},
 					Kitchen: {
 						grid: [CELL_ROOM_BIT],
 						zones: [],
 						roomWidth: 2000,
 						roomDepth: 2500,
+						origin: defaultOrigin(2000),
 					},
 				},
 			});
@@ -749,6 +751,7 @@ describe("GridStateController", () => {
 			],
 			roomWidth: 2400,
 			roomDepth: 3600,
+			origin: defaultOrigin(2400),
 			furniture: [
 				{
 					id: "f_x",
@@ -869,6 +872,7 @@ describe("GridStateController", () => {
 					],
 					roomWidth: 3000,
 					roomDepth: 3000,
+					origin: defaultOrigin(3000),
 					furniture: [],
 				},
 			];
@@ -920,6 +924,7 @@ describe("GridStateController", () => {
 					],
 					roomWidth: 2400,
 					roomDepth: 3600,
+					origin: defaultOrigin(2400),
 					furniture: [],
 				},
 			];
@@ -1107,6 +1112,7 @@ describe("GridStateController", () => {
 					zones: [null, null, null, null, null, null, null],
 					roomWidth: 2400,
 					roomDepth: 3600,
+					origin: defaultOrigin(2400),
 				} as any,
 			];
 			await expect(ctrl.loadConfiguration("Old")).rejects.toThrow(/old format/);
@@ -1120,6 +1126,7 @@ describe("GridStateController", () => {
 					zones: [null, null, null, null, null, null, null],
 					roomWidth: 2400,
 					roomDepth: 3600,
+					origin: defaultOrigin(2400),
 				} as any,
 			];
 			host._showConfigurationRestore = true;
@@ -1137,6 +1144,7 @@ describe("GridStateController", () => {
 					zones: [null, null, null, null, null, null, null, null],
 					roomWidth: 2400,
 					roomDepth: 3600,
+					origin: defaultOrigin(2400),
 				} as any,
 			];
 			await expect(ctrl.loadConfiguration("NullZ0")).rejects.toThrow(
@@ -1152,6 +1160,7 @@ describe("GridStateController", () => {
 					zones: [{ trigger: 5 }, null, null, null, null, null, null, null],
 					roomWidth: 2400,
 					roomDepth: 3600,
+					origin: defaultOrigin(2400),
 				} as any,
 			];
 			await expect(ctrl.loadConfiguration("BadZ0NoType")).rejects.toThrow(
@@ -1167,6 +1176,7 @@ describe("GridStateController", () => {
 					zones: [{ type: 42 }, null, null, null, null, null, null, null],
 					roomWidth: 2400,
 					roomDepth: 3600,
+					origin: defaultOrigin(2400),
 				} as any,
 			];
 			await expect(ctrl.loadConfiguration("BadZ0TypeNum")).rejects.toThrow(
@@ -1191,6 +1201,7 @@ describe("GridStateController", () => {
 					],
 					roomWidth: 2400,
 					roomDepth: 3600,
+					origin: defaultOrigin(2400),
 				} as any,
 			];
 			await expect(ctrl.loadConfiguration("BadNamedNoName")).rejects.toThrow(
@@ -1215,6 +1226,7 @@ describe("GridStateController", () => {
 					],
 					roomWidth: 2400,
 					roomDepth: 3600,
+					origin: defaultOrigin(2400),
 				} as any,
 			];
 			await expect(ctrl.loadConfiguration("BadNamedColor")).rejects.toThrow(
@@ -1262,6 +1274,7 @@ describe("GridStateController", () => {
 					],
 					roomWidth: 3000,
 					roomDepth: 3000,
+					origin: defaultOrigin(3000),
 					furniture: [
 						{
 							id: "f1",
@@ -1337,6 +1350,7 @@ describe("GridStateController", () => {
 					],
 					roomWidth: 3000,
 					roomDepth: 3000,
+					origin: defaultOrigin(3000),
 					furniture: [
 						{
 							id: "f1",
@@ -1386,6 +1400,7 @@ describe("GridStateController", () => {
 					],
 					roomWidth: 2400,
 					roomDepth: 3600,
+					origin: defaultOrigin(2400),
 				} as any,
 			];
 			await expect(ctrl.loadConfiguration("BadNamedNonObject")).rejects.toThrow(
@@ -1823,6 +1838,7 @@ describe("GridStateController", () => {
 					zones: [],
 					roomWidth: 0,
 					roomDepth: 0,
+					origin: defaultOrigin(0),
 				},
 			];
 

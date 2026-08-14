@@ -18,6 +18,24 @@ GRID_COLS = 20
 GRID_ROWS = 20
 GRID_CELL_SIZE_MM = 300  # Fixed 300mm x 300mm cells
 
+
+def default_origin(room_width: float) -> tuple[int, int]:
+    """Grid anchor implied by a layout stored without an explicit ``origin``.
+
+    Room centred horizontally, front edge on row 0 — the placement that was
+    *derived* from ``room_width`` before the origin became stored data. Only
+    ever the fallback for pre-existing layouts; anything saved since carries
+    its own origin, which can sit anywhere (including rows above the sensor).
+
+    Mirrors ``defaultOrigin`` in ``frontend/src/lib/grid.ts``; the two MUST
+    agree or a device and its panel will disagree about where the room is.
+
+    Returns:
+        ``(col, row)`` in whole cells.
+    """
+    room_cols = max(1, -(-int(room_width) // GRID_CELL_SIZE_MM))
+    return (GRID_COLS - room_cols) // 2, 0
+
 # ESPHome API
 DEFAULT_PORT = 6053
 

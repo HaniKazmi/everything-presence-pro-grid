@@ -2,8 +2,11 @@ import { css, html, LitElement, nothing } from "lit";
 import { property } from "lit/decorators.js";
 import { renderConfigurationThumbnail } from "../lib/configuration-thumbnail.js";
 import type { FurnitureItem } from "../lib/furniture.js";
-import { defaultOrigin, type GridOrigin } from "../lib/grid.js";
-import { getGridRoomMetrics, type SensorFov } from "../lib/room-geometry.js";
+import {
+	GRID_CELL_MM,
+	type GridOrigin,
+	getRawRoomBounds,
+} from "../lib/grid.js";
 import type { Zone0Config, ZoneConfig } from "../lib/zone-defaults.js";
 import { defaultLocalize, type LocalizeFn } from "../localize.js";
 import { dialogStyles } from "../styles.js";
@@ -25,10 +28,9 @@ export interface ConfigurationEntry {
 	zones: (Zone0Config | ZoneConfig | null)[];
 	roomWidth: number;
 	roomDepth: number;
-	// The anchor the grid was painted against. Optional: configurations saved
-	// before the room became extendable carry none, and fall back to the
-	// derived `defaultOrigin(roomWidth)` that was correct for them.
-	origin?: GridOrigin | null;
+	// The anchor the grid was painted against, resolved at the fetch boundary
+	// (see GridStateController.fetchConfigurations).
+	origin: GridOrigin;
 	furniture?: FurnitureItem[];
 	settings?: Record<string, unknown>;
 }
@@ -36,9 +38,7 @@ export interface ConfigurationEntry {
 /**
  * Configuration backup/restore dialogs.
  *
- * Renders the "backup configuration" name dialog and the "restore
- * configuration" card grid (with SVG thumbnails and FOV-aware room
- * metrics). Pure view component: all persistence stays with the panel /
+ * Renders the "backup configuration" name dialog and the x. Pure view component: all persistence stays with the panel /
  * GridStateController — the component only emits events:
  *
  *   - `configuration-name-change` (detail: string) — backup name input edits
@@ -54,12 +54,6 @@ export class EppConfigurationDialogs extends LitElement {
 	@property({ type: Boolean }) showRestore = false;
 	@property({ attribute: false }) configurations: ConfigurationEntry[] = [];
 	@property({ type: String }) configurationName = "";
-	// FOV inputs for the card-size metrics — computed by the panel
-	// (perspective + computeMaxRangeMm + getSensorFov) and passed down.
-	@property({ attribute: false }) perspective: number[] | null = null;
-	@property({ type: Number }) maxRangeMm = 0;
-	@property({ attribute: false }) sensorFov: SensorFov | null = null;
-
 	static styles = [
 		dialogStyles,
 		css`
@@ -71,54 +65,28 @@ export class EppConfigurationDialogs extends LitElement {
     `,
 	];
 
-	// Configuration card metrics cache — keyed by configuration object reference.
-	// Invalidated when perspective or max-range changes (FOV inputs).
-	// fetchConfigurations returns fresh objects each call, so stale entries drop
-	// naturally via WeakMap GC when the old array is replaced.
-	private _configurationMetricsCache = new WeakMap<
-		object,
-		{
-			perspective: number[] | null;
-			maxRangeMm: number;
-			widthM: number;
-			depthM: number;
-		}
-	>();
-
+	/**
+	 * A saved configuration's room size, in metres.
+	 *
+	 * Purely the painted footprint: the room's bounding box times the cell
+	 * size. Sensor reach doesn't enter into it — every inside-room cell counts
+	 * whether or not the sensor can see it — so this needs neither the
+	 * perspective, the FOV, nor the anchor. `roomWidth`/`roomDepth` are only
+	 * the fallback for a configuration whose grid holds no room at all.
+	 */
 	private _getConfigurationMetrics(t: {
 		grid: number[];
 		roomWidth: number;
 		roomDepth: number;
 	}): { widthM: number; depthM: number } {
-		const perspective = this.perspective;
-		const maxRangeMm = this.maxRangeMm;
-		const cached = this._configurationMetricsCache.get(t);
-		if (
-			cached &&
-			cached.perspective === perspective &&
-			cached.maxRangeMm === maxRangeMm
-		) {
-			return { widthM: cached.widthM, depthM: cached.depthM };
+		const b = getRawRoomBounds(new Uint8Array(t.grid));
+		if (b.minCol > b.maxCol) {
+			return { widthM: t.roomWidth / 1000, depthM: t.roomDepth / 1000 };
 		}
-		// Saved configurations predate the origin field and always assume the
-		// default centered-on-row-0 placement — see grid-state-controller.ts's
-		// loadConfiguration for the same convention.
-		const metrics = getGridRoomMetrics(
-			new Uint8Array(t.grid),
-			defaultOrigin(t.roomWidth),
-			perspective,
-			this.sensorFov,
-			maxRangeMm,
-		);
-		const widthM = metrics ? metrics.widthM : t.roomWidth / 1000;
-		const depthM = metrics ? metrics.depthM : t.roomDepth / 1000;
-		this._configurationMetricsCache.set(t, {
-			perspective,
-			maxRangeMm,
-			widthM,
-			depthM,
-		});
-		return { widthM, depthM };
+		return {
+			widthM: ((b.maxCol - b.minCol + 1) * GRID_CELL_MM) / 1000,
+			depthM: ((b.maxRow - b.minRow + 1) * GRID_CELL_MM) / 1000,
+		};
 	}
 
 	private _dispatch(type: string, detail?: unknown): void {
@@ -220,8 +188,6 @@ export class EppConfigurationDialogs extends LitElement {
 												// colouring, indexed by zoneId-1), so strip slot 0.
 												(t.zones?.slice(1) as (ZoneConfig | null)[]) ??
 													new Array(7).fill(null),
-												t.roomWidth,
-												t.roomDepth,
 												t.furniture ?? [],
 												t.origin,
 											)}

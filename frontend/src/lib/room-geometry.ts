@@ -157,39 +157,18 @@ export function visibleCellBounds(
 		if (col > maxCol) maxCol = col;
 		if (row < minRow) minRow = row;
 		if (row > maxRow) maxRow = row;
+		// Classification exists only to gate the callback, so skip it entirely
+		// when nobody is listening — otherwise a bounds-only caller pays for up
+		// to 400 classifications (and their cellCenterMm allocations) per scan
+		// and discards every result.
 		if (
+			onVisibleCell &&
 			classifyCellInSensor(col, row, fov, origin, maxRangeMm) !== "out_of_cone"
 		) {
-			onVisibleCell?.(col, row);
+			onVisibleCell(col, row);
 		}
 	}
 	return { minCol, maxCol, minRow, maxRow };
-}
-
-/**
- * Room bounds (with 1-cell padding) of every inside-room cell — the render
- * window / drag-clamp extent. Despite the name, this no longer excludes
- * out-of-cone cells: a room painted past the sensor's cone still renders and
- * still accepts paint and furniture, so the padded bounds must include it.
- * (The name and the FOV/range parameters survive because the underlying
- * scan still needs them for `onVisibleCell`'s furthest-point fold — see
- * `visibleCellBounds`.)
- */
-export function getVisibleRoomBounds(
-	grid: Uint8Array,
-	fov: SensorFov | null,
-	origin: GridOrigin,
-	maxRangeMm: number,
-): { minCol: number; maxCol: number; minRow: number; maxRow: number } {
-	const bounds = visibleCellBounds(grid, fov, origin, maxRangeMm);
-	const { minCol, maxCol, minRow, maxRow } = bounds;
-	if (minCol > maxCol) return bounds;
-	return {
-		minCol: Math.max(0, minCol - 1),
-		maxCol: Math.min(GRID_COLS - 1, maxCol + 1),
-		minRow: Math.max(0, minRow - 1),
-		maxRow: Math.min(GRID_ROWS - 1, maxRow + 1),
-	};
 }
 
 /**

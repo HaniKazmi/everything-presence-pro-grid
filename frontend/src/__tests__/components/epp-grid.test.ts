@@ -30,8 +30,6 @@ function createGrid(overrides: Record<string, any> = {}): EppGrid {
 	el.origin = initial.origin;
 	el.zoneConfigs = new Array(7).fill(null);
 	el.targets = [];
-	el.roomWidth = 3000;
-	el.roomDepth = 4000;
 	el.perspective = [1, 0, 0, 0, 1, 0, 0, 0];
 	el.furniture = [];
 	el.selectedFurnitureId = null;
@@ -1014,8 +1012,6 @@ describe("epp-grid darkness (sensor FOV)", () => {
 		const el = createGrid({
 			perspective,
 			maxRangeMm: 6000,
-			roomWidth: 3000,
-			roomDepth: 4000,
 		});
 		document.body.appendChild(el);
 		await el.updateComplete;
@@ -1056,8 +1052,6 @@ describe("epp-grid darkness (sensor FOV)", () => {
 		const el = createGrid({
 			perspective,
 			maxRangeMm: 500,
-			roomWidth: 3000,
-			roomDepth: 4000,
 		});
 		document.body.appendChild(el);
 		await el.updateComplete;
@@ -1081,8 +1075,6 @@ describe("epp-grid darkness (sensor FOV)", () => {
 		const el = createGrid({
 			perspective,
 			maxRangeMm: 500,
-			roomWidth: 3000,
-			roomDepth: 3000,
 			grid: initGridFromRoom(3000, 3000).grid,
 		});
 		document.body.appendChild(el);
@@ -1253,8 +1245,6 @@ describe("epp-grid darkness (sensor FOV)", () => {
 		const el = createGrid({
 			perspective,
 			maxRangeMm: 500,
-			roomWidth: 3000,
-			roomDepth: 4000,
 			editable: true,
 		});
 		document.body.appendChild(el);
@@ -1282,8 +1272,6 @@ describe("epp-grid darkness (sensor FOV)", () => {
 		const el = createGrid({
 			perspective,
 			maxRangeMm: 6000,
-			roomWidth: 3000,
-			roomDepth: 4000,
 			editable: true,
 		});
 		document.body.appendChild(el);
@@ -1311,8 +1299,6 @@ describe("epp-grid darkness (sensor FOV)", () => {
 		const el = createGrid({
 			perspective,
 			maxRangeMm: 500,
-			roomWidth: 3000,
-			roomDepth: 4000,
 			editable: true,
 		});
 		document.body.appendChild(el);
@@ -1340,8 +1326,6 @@ describe("epp-grid darkness (sensor FOV)", () => {
 		const el = createGrid({
 			perspective,
 			maxRangeMm: 6000,
-			roomWidth: 3000,
-			roomDepth: 4000,
 			editable: true,
 		});
 		document.body.appendChild(el);
@@ -1381,8 +1365,6 @@ describe("epp-grid darkness (sensor FOV)", () => {
 		const el = createGrid({
 			perspective,
 			maxRangeMm: 6000,
-			roomWidth: 3000,
-			roomDepth: 4000,
 			grid,
 		});
 		document.body.appendChild(el);
@@ -1407,8 +1389,6 @@ describe("epp-grid darkness (sensor FOV)", () => {
 		const el = createGrid({
 			perspective,
 			maxRangeMm: 6000,
-			roomWidth: 3000,
-			roomDepth: 4000,
 			fadeUncovered: true,
 		});
 		document.body.appendChild(el);
@@ -1430,8 +1410,6 @@ describe("epp-grid darkness (sensor FOV)", () => {
 		const opts = {
 			perspective: [1, 0, 1500, 0, 1, 0, 0, 0],
 			maxRangeMm: 6000,
-			roomWidth: 3000,
-			roomDepth: 4000,
 		};
 
 		// Panel baseline (fade off): outside-room out-of-cone padding cells render
@@ -1471,8 +1449,6 @@ describe("epp-grid darkness (sensor FOV)", () => {
 		const el = createGrid({
 			perspective,
 			maxRangeMm: 500,
-			roomWidth: 3000,
-			roomDepth: 4000,
 			fadeUncovered: true,
 		});
 		document.body.appendChild(el);
@@ -1500,8 +1476,6 @@ describe("epp-grid darkness (sensor FOV)", () => {
 		const el = createGrid({
 			perspective,
 			maxRangeMm: 6000,
-			roomWidth: 3000,
-			roomDepth: 4000,
 		}); // fadeUncovered defaults false
 
 		document.body.appendChild(el);
@@ -1527,8 +1501,6 @@ describe("epp-grid darkness (sensor FOV)", () => {
 		const el = createGrid({
 			perspective,
 			maxRangeMm: 6000,
-			roomWidth: 3000,
-			roomDepth: 4000,
 			fadeUncovered: true,
 			roomColor: "rgb(10, 20, 30)",
 		});
@@ -1555,11 +1527,9 @@ describe("epp-grid darkness (sensor FOV)", () => {
 		const opts = {
 			perspective,
 			maxRangeMm: 6000,
-			roomWidth: 3000,
-			roomDepth: 4000,
 		};
 
-		const { grid, origin } = initGridFromRoom(opts.roomWidth, opts.roomDepth);
+		const { grid, origin } = initGridFromRoom(3000, 4000);
 		const fov = computeSensorFov(perspective);
 		let cleared = 0;
 		for (let r = 0; r < GRID_ROWS; r++) {
@@ -2194,7 +2164,6 @@ describe("epp-grid cell sizing (measured available width)", () => {
 		// 48px ceiling — the case that matters on a real, taller desktop viewport.
 		const el = createGrid({
 			grid: initGridFromRoom(3000, 2000).grid,
-			roomDepth: 2000,
 		});
 		document.body.appendChild(el);
 		await el.updateComplete;
@@ -2306,8 +2275,6 @@ describe("epp-grid furniture auto-contrast", () => {
 	it("passes a per-item tone from the cell under each item", async () => {
 		const el = createGrid();
 		el.furniture = [SAMPLE_FURNITURE];
-		el.roomWidth = 4200;
-		el.roomDepth = 5100;
 		// Stub the DOM read so the test is deterministic (getComputedStyle is
 		// not meaningful in happy-dom): every cell reads as dark navy.
 		vi.spyOn(el as any, "_readCellRgb").mockReturnValue([18, 48, 71]);
@@ -2326,8 +2293,6 @@ describe("epp-grid furniture auto-contrast", () => {
 	it("does not recompute the tone map on a targets-only update", async () => {
 		const el = createGrid();
 		el.furniture = [SAMPLE_FURNITURE];
-		el.roomWidth = 4200;
-		el.roomDepth = 5100;
 		vi.spyOn(el as any, "_readCellRgb").mockReturnValue([18, 48, 71]);
 		document.body.appendChild(el);
 		await el.updateComplete;

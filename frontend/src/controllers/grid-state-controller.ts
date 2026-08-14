@@ -194,7 +194,7 @@ export class GridStateController implements ReactiveController {
 			return;
 		}
 		this.host._isPainting = true;
-		this.host._frozenBounds = this.host._getVisibleRoomBounds();
+		this.host._frozenBounds = this.host._getRoomBounds();
 		this.applyPaintToCell(index);
 		// pointerup ends a stroke released outside the grid; pointercancel ends
 		// one the browser takes over (touch-scroll) — without it the stroke
@@ -521,14 +521,9 @@ export class GridStateController implements ReactiveController {
 				(f) => f.id === ds.id,
 			);
 			// Clamp to the room's rendered bounds so a drag can't park furniture
-			// off-grid. Every inside-room cell renders now, cone-blocked or not
-			// (see room-geometry.ts's visibleCellBounds), so this is no longer
-			// narrower than the physical room bounds — kept as the FOV-aware
-			// call for parity with the render window it's dragging inside of.
-			const mm = boundsToRoomMm(
-				this.host._getVisibleRoomBounds(),
-				this.host._origin,
-			);
+			// off-grid — the same rectangle the grid renders, so what you can
+			// see is exactly what you can drag into.
+			const mm = boundsToRoomMm(this.host._getRoomBounds(), this.host._origin);
 			const pos = clampFurnitureMove(
 				ds.origX,
 				ds.origY,
@@ -592,9 +587,10 @@ export class GridStateController implements ReactiveController {
 		zones: (Zone0Config | ZoneConfig | null)[];
 		roomWidth: number;
 		roomDepth: number;
-		// Absent on configurations saved before the room became extendable;
-		// `parseOrigin` + `defaultOrigin` handle that at the load site.
-		origin?: GridOrigin | null;
+		// Always present: fetchConfigurations resolves it (falling back to the
+		// derived anchor for configurations saved before the room became
+		// extendable), so consumers never repeat that decision.
+		origin: GridOrigin;
 		furniture?: FurnitureItem[];
 		settings?: { [key: string]: any };
 	}[] = [];
@@ -609,6 +605,13 @@ export class GridStateController implements ReactiveController {
 				([name, data]: [string, any]) => ({
 					...data,
 					name,
+					// Resolve the anchor ONCE, here at the boundary, so no consumer
+					// has to remember the fallback (or validate the stored blob —
+					// saved configurations go through a free-form size-capped dict
+					// server-side, so this is where a malformed origin is caught).
+					// Absent means the configuration predates the extendable room,
+					// when the anchor really was the derived centred-on-row-0 one.
+					origin: parseOrigin(data?.origin) ?? defaultOrigin(data?.roomWidth),
 				}),
 			);
 		} catch {

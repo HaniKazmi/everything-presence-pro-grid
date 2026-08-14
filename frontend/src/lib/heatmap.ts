@@ -13,8 +13,9 @@ import type { ZoneConfig } from "./zone-defaults.js";
  */
 export const CELL_COLOR_OUTSIDE = "var(--secondary-background-color, #e0e0e0)";
 export const CELL_COLOR_ROOM = "var(--card-background-color, #fff)";
-export const CELL_BG_OUT_OF_RANGE =
-	"repeating-linear-gradient(45deg, transparent, transparent 3px, rgba(0,0,0,0.13) 3px, rgba(0,0,0,0.13) 4px), repeating-linear-gradient(-45deg, transparent, transparent 3px, rgba(0,0,0,0.13) 3px, rgba(0,0,0,0.13) 4px), #c8c8c8";
+/** Flat grey backdrop for out-of-cone padding OUTSIDE the room. */
+export const CELL_COLOR_OUT_OF_RANGE = "#c8c8c8";
+
 /** The bare cross-hatch layers, sans backdrop, shared by every hatched state. */
 const CROSS_HATCH =
 	"repeating-linear-gradient(45deg, transparent, transparent 3px, rgba(0,0,0,0.13) 3px, rgba(0,0,0,0.13) 4px), repeating-linear-gradient(-45deg, transparent, transparent 3px, rgba(0,0,0,0.13) 3px, rgba(0,0,0,0.13) 4px)";
@@ -23,41 +24,45 @@ const CROSS_HATCH =
 const OUT_OF_CONE_WASH_PCT = 62;
 
 /**
- * Cross-hatch an inside-room cell over its OWN colour rather than a fixed
- * white. Since the room became extendable, an inside-room cell can sit out of
- * the sensor's reach and still be one the user deliberately painted, and still
- * belong to a named zone — hatching it onto a hardcoded backdrop would erase
+ * How far out of the sensor's reach a cell is, as the grid draws it:
+ * - `none` — reachable, or an unhatched fill (the overview wash, a floor plan).
+ * - `range` — inside the cone, past the configured Max distance. Fixable.
+ * - `cone` — outside the 120° cone. Permanent short of remounting the sensor,
+ *   so it reads heavier: the same hatch over a grey-washed base.
+ */
+export type CellHatch = "none" | "range" | "cone";
+
+/**
+ * The complete background for one grid cell, as a CSS declaration fragment.
+ *
+ * The hatch always sits over the cell's OWN colour. Since the room became
+ * extendable, an out-of-reach cell can be one the user deliberately painted
+ * and can belong to a named zone — hatching onto a fixed backdrop would erase
  * the zone colour and make a freshly painted room cell look identical to the
  * padding it replaced. The hatch is the decoration; the colour is the data.
  *
- * Emitted as `background-color` + `background-image` longhands rather than the
- * `background` shorthand: the base is frequently a `var()` or `color-mix()`,
- * and a shorthand mixing those with gradient layers is dropped wholesale by
- * jsdom's CSS parser, so the cells would render with no background at all
- * under test while looking correct in a browser.
+ * Always emits BOTH longhands, `background-image: none` included, so callers
+ * cannot produce a half-set background and no ordering between call sites can
+ * leave a stale hatch behind. Longhands rather than the `background` shorthand
+ * because the base is frequently a `var()` or `color-mix()`, and a shorthand
+ * mixing those with gradient layers is dropped wholesale by jsdom's CSS
+ * parser — the cells would render with no background at all under test while
+ * looking correct in a browser.
  *
  * @param base The cell's own fill (from `getCellColor`).
- * @returns A CSS declaration fragment, semicolon-terminated.
+ * @param hatch Which unreachable decoration to lay over it.
  */
-export function hatchOver(base: string): string {
-	return `background-color: ${base}; background-image: ${CROSS_HATCH};`;
-}
-
-/**
- * Same idea for cells outside the sensor's 120° cone, but washed toward grey
- * first. Out-of-cone is the *permanent* limitation — no setting reaches it,
- * only remounting the sensor — so it reads heavier than the merely
- * configured-out hatch while still showing the cell's zone colour through.
- */
-export function coneShadeOver(base: string): string {
-	return hatchOver(
-		`color-mix(in srgb, ${base} ${OUT_OF_CONE_WASH_PCT}%, #808080)`,
-	);
-}
-
-/** Wrap a plain colour (or the legacy compound values) as the same fragment. */
-export function backgroundCss(value: string): string {
-	return `background: ${value};`;
+export function cellBackgroundCss(
+	base: string,
+	hatch: CellHatch = "none",
+): string {
+	const color =
+		hatch === "cone"
+			? `color-mix(in srgb, ${base} ${OUT_OF_CONE_WASH_PCT}%, #808080)`
+			: base;
+	return `background-color: ${color}; background-image: ${
+		hatch === "none" ? "none" : CROSS_HATCH
+	};`;
 }
 
 /**

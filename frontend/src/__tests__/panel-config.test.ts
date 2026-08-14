@@ -1,6 +1,7 @@
 import { nothing } from "lit";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EPPGridPanel } from "../eppgrid-panel.js";
+import { seedPanelGrid } from "./helpers/seed-grid.js";
 import "../eppgrid-panel.js";
 import {
 	CELL_ROOM_BIT,
@@ -997,9 +998,7 @@ describe("_applyLayout", () => {
 		const a = el as any;
 		a._selectedMac = "AA:BB:CC:DD:EE:01";
 		a._dirty = true;
-		const __aInit = initGridFromRoom(3000, 4000);
-		a._grid = __aInit.grid;
-		a._origin = __aInit.origin;
+		seedPanelGrid(a);
 		a._perspective = [1, 0, 0, 0, 1, 0, 0, 0];
 		a._roomWidth = 3000;
 		a._roomDepth = 4000;
@@ -1030,9 +1029,7 @@ describe("_applyLayout", () => {
 		const a = el as any;
 		a._selectedMac = "AA:BB:CC:DD:EE:01";
 		a._dirty = true;
-		const __aInit = initGridFromRoom(3000, 4000);
-		a._grid = __aInit.grid;
-		a._origin = __aInit.origin;
+		seedPanelGrid(a);
 		a._perspective = [1, 0, 0, 0, 1, 0, 0, 0];
 		a._roomWidth = 3000;
 		a._roomDepth = 4000;
@@ -1064,9 +1061,7 @@ describe("_applyLayout", () => {
 		const a = el as any;
 		a._selectedMac = "AA:BB:CC:DD:EE:01";
 		a._dirty = true;
-		const __aInit = initGridFromRoom(3000, 4000);
-		a._grid = __aInit.grid;
-		a._origin = __aInit.origin;
+		seedPanelGrid(a);
 		a._targetAutoDistance = false;
 		a._staticAutoDistance = false;
 		a._targetMaxDistance = 4.0;
@@ -1442,9 +1437,7 @@ describe("settings payload single-sourcing", () => {
 		const a = el as any;
 		a._selectedMac = "AA:BB:CC:DD:EE:01";
 		a._dirty = true;
-		const __aInit = initGridFromRoom(3000, 4000);
-		a._grid = __aInit.grid;
-		a._origin = __aInit.origin;
+		seedPanelGrid(a);
 		a._perspective = [1, 0, 0, 0, 1, 0, 0, 0];
 		a._roomWidth = 3000;
 		a._roomDepth = 4000;

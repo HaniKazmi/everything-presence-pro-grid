@@ -7,6 +7,7 @@ import {
 	CELL_ROOM_BIT,
 	CELL_ZONE_SHIFT,
 	cellSetOverlay,
+	defaultOrigin,
 	GRID_CELL_COUNT,
 	GRID_COLS,
 } from "../../lib/grid.js";
@@ -40,9 +41,8 @@ describe("renderConfigurationThumbnail", () => {
 		const result = renderConfigurationThumbnail(
 			grid,
 			new Array(7).fill(null),
-			600,
-			600,
 			[],
+			defaultOrigin(600),
 		);
 
 		// Result is a Lit SVGTemplateResult — render into a div to inspect DOM
@@ -68,9 +68,8 @@ describe("renderConfigurationThumbnail", () => {
 		const result = renderConfigurationThumbnail(
 			grid,
 			new Array(7).fill(null),
-			3000,
-			3000,
 			[],
+			defaultOrigin(3000),
 		);
 
 		const container = document.createElement("div");
@@ -109,9 +108,8 @@ describe("renderConfigurationThumbnail", () => {
 		const result = renderConfigurationThumbnail(
 			grid,
 			new Array(7).fill(null),
-			3000,
-			3000,
 			furniture,
+			defaultOrigin(3000),
 		);
 
 		const container = document.createElement("div");
@@ -152,9 +150,8 @@ describe("renderConfigurationThumbnail", () => {
 		const result = renderConfigurationThumbnail(
 			grid,
 			new Array(7).fill(null),
-			3000,
-			3000,
 			furniture,
+			defaultOrigin(3000),
 		);
 
 		const container = document.createElement("div");
@@ -179,9 +176,8 @@ describe("renderConfigurationThumbnail", () => {
 		const result = renderConfigurationThumbnail(
 			grid,
 			new Array(7).fill(null),
-			300,
-			600,
 			[],
+			defaultOrigin(300),
 		);
 
 		const container = document.createElement("div");
@@ -213,9 +209,8 @@ describe("renderConfigurationThumbnail", () => {
 		const result = renderConfigurationThumbnail(
 			grid,
 			new Array(7).fill(null),
-			300,
-			600,
 			[],
+			defaultOrigin(300),
 		);
 
 		const container = document.createElement("div");
@@ -243,9 +238,8 @@ describe("renderConfigurationThumbnail", () => {
 		const result = renderConfigurationThumbnail(
 			grid,
 			new Array(7).fill(null),
-			300,
-			600,
 			[],
+			defaultOrigin(300),
 		);
 
 		const container = document.createElement("div");
@@ -277,9 +271,8 @@ describe("renderConfigurationThumbnail", () => {
 			const result = renderConfigurationThumbnail(
 				grid,
 				new Array(7).fill(null),
-				300,
-				600,
 				[],
+				defaultOrigin(300),
 			);
 			const container = document.createElement("div");
 			const { render } = await import("lit");
@@ -321,9 +314,8 @@ describe("renderConfigurationThumbnail", () => {
 		const result = renderConfigurationThumbnail(
 			grid,
 			new Array(7).fill(null),
-			3000,
-			3000,
 			furniture,
+			defaultOrigin(3000),
 		);
 
 		const container = document.createElement("div");
@@ -371,9 +363,8 @@ describe("renderConfigurationThumbnail", () => {
 		const result = renderConfigurationThumbnail(
 			grid,
 			new Array(7).fill(null),
-			3000,
-			3000,
 			furniture,
+			defaultOrigin(3000),
 		);
 
 		const container = document.createElement("div");
@@ -414,9 +405,8 @@ describe("renderConfigurationThumbnail", () => {
 		const result = renderConfigurationThumbnail(
 			grid,
 			new Array(7).fill(null),
-			3000,
-			3000,
 			furniture,
+			defaultOrigin(3000),
 		);
 
 		const container = document.createElement("div");
@@ -449,9 +439,8 @@ describe("renderConfigurationThumbnail", () => {
 		const result = renderConfigurationThumbnail(
 			grid,
 			zoneConfigs,
-			300,
-			600,
 			[],
+			defaultOrigin(300),
 		);
 
 		const container = document.createElement("div");

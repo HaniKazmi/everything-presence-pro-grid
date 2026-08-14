@@ -67,25 +67,35 @@ export function persistDismissedLangRequest(code: string): void {
 	}
 }
 
-export const STORAGE_KEY_HEATMAP_ENABLED = "epp_heatmap_enabled_";
-
-export function readHeatmapEnabled(mac: string): boolean {
+/**
+ * Read/write a "1"/"0" boolean flag. localStorage can throw outright (Safari
+ * private mode, storage disabled by policy), so every access is guarded and a
+ * failed read is simply "not set".
+ */
+function readFlag(key: string): boolean {
 	try {
-		return localStorage.getItem(STORAGE_KEY_HEATMAP_ENABLED + mac) === "1";
+		return localStorage.getItem(key) === "1";
 	} catch {
 		return false;
 	}
 }
 
-export function persistHeatmapEnabled(mac: string, enabled: boolean): void {
+function writeFlag(key: string, on: boolean): void {
 	try {
-		localStorage.setItem(
-			STORAGE_KEY_HEATMAP_ENABLED + mac,
-			enabled ? "1" : "0",
-		);
+		localStorage.setItem(key, on ? "1" : "0");
 	} catch {
 		/* localStorage unavailable */
 	}
+}
+
+export const STORAGE_KEY_HEATMAP_ENABLED = "epp_heatmap_enabled_";
+
+export function readHeatmapEnabled(mac: string): boolean {
+	return readFlag(STORAGE_KEY_HEATMAP_ENABLED + mac);
+}
+
+export function persistHeatmapEnabled(mac: string, enabled: boolean): void {
+	writeFlag(STORAGE_KEY_HEATMAP_ENABLED + mac, enabled);
 }
 
 // One-time hint shown the first time a paint stroke touches a cell outside
@@ -98,19 +108,11 @@ export const STORAGE_KEY_UNREACHABLE_HINT_DISMISSED =
 	"epp_unreachable_hint_dismissed";
 
 export function isUnreachableHintDismissed(): boolean {
-	try {
-		return localStorage.getItem(STORAGE_KEY_UNREACHABLE_HINT_DISMISSED) === "1";
-	} catch {
-		return false;
-	}
+	return readFlag(STORAGE_KEY_UNREACHABLE_HINT_DISMISSED);
 }
 
 export function persistUnreachableHintDismissed(): void {
-	try {
-		localStorage.setItem(STORAGE_KEY_UNREACHABLE_HINT_DISMISSED, "1");
-	} catch {
-		/* localStorage unavailable */
-	}
+	writeFlag(STORAGE_KEY_UNREACHABLE_HINT_DISMISSED, true);
 }
 
 // Card-only, per-device heatmap preference for the "toggle on card" mode.
@@ -120,25 +122,12 @@ export function persistUnreachableHintDismissed(): void {
 export const STORAGE_KEY_CARD_HEATMAP_ENABLED = "epp_card_heatmap_enabled_";
 
 export function readCardHeatmapEnabled(deviceId: string): boolean {
-	try {
-		return (
-			localStorage.getItem(STORAGE_KEY_CARD_HEATMAP_ENABLED + deviceId) === "1"
-		);
-	} catch {
-		return false;
-	}
+	return readFlag(STORAGE_KEY_CARD_HEATMAP_ENABLED + deviceId);
 }
 
 export function persistCardHeatmapEnabled(
 	deviceId: string,
 	enabled: boolean,
 ): void {
-	try {
-		localStorage.setItem(
-			STORAGE_KEY_CARD_HEATMAP_ENABLED + deviceId,
-			enabled ? "1" : "0",
-		);
-	} catch {
-		/* localStorage unavailable */
-	}
+	writeFlag(STORAGE_KEY_CARD_HEATMAP_ENABLED + deviceId, enabled);
 }

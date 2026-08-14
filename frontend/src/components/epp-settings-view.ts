@@ -1,7 +1,7 @@
 import { css, html, LitElement, nothing } from "lit";
 import { property } from "lit/decorators.js";
 import { STATIC_ON_DELAY_MAX } from "../lib/config-serialization.js";
-import { defaultOrigin, type GridOrigin } from "../lib/grid.js";
+import { type GridOrigin, ORIGIN_UNSET } from "../lib/grid.js";
 import {
 	autoDetectionRange,
 	getGridRoomMetrics,
@@ -237,7 +237,7 @@ export class EppSettingsView extends LitElement {
 	@property({ attribute: false }) perspective: number[] | null = null;
 	@property({ type: Number }) roomWidth = 0;
 	@property({ type: Number }) roomDepth = 0;
-	@property({ attribute: false }) origin: GridOrigin = defaultOrigin(0);
+	@property({ attribute: false }) origin: GridOrigin = ORIGIN_UNSET;
 	@property({ attribute: false }) grid: Uint8Array = new Uint8Array(0);
 
 	@property({ type: Boolean }) saving = false;

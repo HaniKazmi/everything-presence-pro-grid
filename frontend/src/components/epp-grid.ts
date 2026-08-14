@@ -16,7 +16,6 @@ import {
 	cellIsInside,
 	cellOverlay,
 	cellZone,
-	defaultOrigin,
 	fitCellPx,
 	GRID_CELL_COUNT,
 	GRID_COLS,
@@ -24,14 +23,15 @@ import {
 	type GridOrigin,
 	getRawRoomBounds,
 	MAX_RANGE,
+	ORIGIN_UNSET,
+	padRoomBounds,
 } from "../lib/grid.js";
 import {
-	backgroundCss,
-	CELL_BG_OUT_OF_RANGE,
-	coneShadeOver,
+	CELL_COLOR_OUT_OF_RANGE,
+	type CellHatch,
+	cellBackgroundCss,
 	fadedRoomColor,
 	getCellColor,
-	hatchOver,
 	heatCellColor,
 	overlayStripeGradient,
 } from "../lib/heatmap.js";
@@ -40,7 +40,6 @@ import {
 	classifyCellInSensor,
 	computeSensorFov,
 	getGridRoomMetrics,
-	getVisibleRoomBounds,
 	type SensorFov,
 } from "../lib/room-geometry.js";
 import type { SidebarTab } from "../lib/view-hash.js";
@@ -63,10 +62,8 @@ export class EppGrid extends LitElement {
 	@property({ attribute: false }) grid: Uint8Array = new Uint8Array(0);
 	@property({ attribute: false }) zoneConfigs: (ZoneConfig | null)[] = [];
 	@property({ attribute: false }) targets: Target[] = [];
-	@property({ type: Number }) roomWidth = 0;
-	@property({ type: Number }) roomDepth = 0;
 	/** Grid-cell anchor: where calibration-space (0,0) falls on the canvas. */
-	@property({ attribute: false }) origin: GridOrigin = defaultOrigin(0);
+	@property({ attribute: false }) origin: GridOrigin = ORIGIN_UNSET;
 	/**
 	 * The 4 wizard corners (calibration-space mm, already perspective-applied),
 	 * drawn as a faint dashed outline so extrapolation past the measured area
@@ -765,6 +762,12 @@ export class EppGrid extends LitElement {
 				);
 			}
 		}
+		// The room's physical bounding rectangle (unpadded). fadeUncovered
+		// keys the wash on this so out-of-coverage cells that lost their room
+		// bit but sit inside the rectangle still read as room. The render
+		// window is the same rectangle padded by a cell, so derive it here
+		// rather than paying for a second full-grid scan.
+		const rawBounds = getRawRoomBounds(this.grid);
 		this._scanCache = {
 			grid: this.grid,
 			fov,
@@ -773,16 +776,8 @@ export class EppGrid extends LitElement {
 			maxRangeMm: this.maxRangeMm,
 			showDimensions: this.showDimensions,
 			status,
-			bounds: getVisibleRoomBounds(
-				this.grid,
-				fov,
-				this.origin,
-				this.maxRangeMm,
-			),
-			// The room's physical bounding rectangle (unpadded). fadeUncovered
-			// keys the wash on this so out-of-coverage cells that lost their room
-			// bit but sit inside the rectangle still read as room.
-			rawBounds: getRawRoomBounds(this.grid),
+			bounds: padRoomBounds(rawBounds),
+			rawBounds,
 			// Only the dimensions caption consumes metrics; skip the extra grid
 			// scan when it's hidden (e.g. the overview card).
 			metrics: this.showDimensions
@@ -844,38 +839,29 @@ export class EppGrid extends LitElement {
 				const inRange = cellStatus === "in_range";
 				const inside = cellIsInside(cellVal);
 				const inRoom = inRoomRect(c, r);
-				// A CSS declaration fragment, not a bare value: the hatched states
-				// need `background-color` + `background-image` longhands (see
-				// hatchOver) rather than the shorthand.
-				let bg: string;
-				if (inRange) {
-					bg = backgroundCss(cellBg(cellVal));
-				} else if (this.fadeUncovered) {
-					// Overview: out-of-coverage cells inside the room rectangle (out of
-					// cone / beyond max range) fade to a wash of the room colour so the
-					// room reads as a clean rectangle; cells beyond the rectangle keep
-					// the plain outside colour.
-					bg = backgroundCss(inRoom ? faded : cellBg(cellVal));
-				} else if (inside) {
-					// Inside-room cells out of the sensor's reach keep their OWN
-					// colour and take the hatch on top. Since the room became
-					// extendable these are cells the user deliberately painted, so
-					// they have to read as room cells (and stay readable when they
-					// carry a zone colour) — hatching onto a fixed backdrop made a
-					// freshly painted cell look identical to the padding it
-					// replaced. Out-of-cone washes toward grey on top of that: it
-					// is the permanent limitation, where beyond-max-range is merely
-					// the configured one.
-					bg =
-						cellStatus === "beyond_max_range"
-							? hatchOver(cellBg(cellVal))
-							: coneShadeOver(cellBg(cellVal));
-				} else if (cellStatus === "beyond_max_range") {
-					// Outside-room padding renders as plain outside, so it doesn't
-					// read as an inside-room cell limited by config.
-					bg = backgroundCss(cellBg(cellVal));
-				} else {
-					bg = backgroundCss(CELL_BG_OUT_OF_RANGE);
+				// Default: the cell's own colour, undecorated. That already covers
+				// in-range cells AND outside-room padding, so only genuinely
+				// unreachable cells need to override it below.
+				let fill = cellBg(cellVal);
+				let hatch: CellHatch = "none";
+				if (!inRange) {
+					if (this.fadeUncovered) {
+						// Overview: out-of-coverage cells inside the room rectangle fade
+						// to a wash of the room colour so the room reads as a clean
+						// rectangle; cells beyond the rectangle keep the plain outside
+						// colour (i.e. the default above).
+						if (inRoom) fill = faded;
+					} else if (inside) {
+						// Painted room cells keep their colour and take the hatch — see
+						// cellBackgroundCss for why the colour has to survive.
+						hatch = cellStatus === "beyond_max_range" ? "range" : "cone";
+					} else if (cellStatus === "out_of_cone") {
+						// Out-of-cone padding gets the flat grey hatch. Beyond-max-range
+						// padding deliberately does not: it would read as an inside-room
+						// cell limited by config.
+						fill = CELL_COLOR_OUT_OF_RANGE;
+						hatch = "range";
+					}
 				}
 				// A floor plan replaces the flat room fill in clean (plain) mode:
 				// make in-room-rectangle cells transparent so the plan (a layer
@@ -883,10 +869,10 @@ export class EppGrid extends LitElement {
 				// room colour. Out-of-rectangle cells keep their outside shading; the
 				// plan layer is clipped to the same rectangle.
 				if (planActive && plain && inRoom) {
-					// Shorthand on purpose: it also resets any background-image a
-					// hatched branch above may have set.
-					bg = backgroundCss("transparent");
+					fill = "transparent";
+					hatch = "none";
 				}
+				const bg = cellBackgroundCss(fill, hatch);
 				let occupancyStyle = "";
 				// Plain mode drops the occupancy glow (a detection-zone cue).
 				// Reach is deliberately NOT a condition: a zone can span reachable
@@ -931,7 +917,7 @@ export class EppGrid extends LitElement {
 						style="${bg} width: ${cellPx}px; height: ${cellPx}px; ${occupancyStyle} ${overlayMarker}"
 						@pointerdown=${
 							paintable
-								? (e: PointerEvent) => this._onCellPointerDown(idx, e, !inRange)
+								? (e: PointerEvent) => this._onCellPointerDown(idx, e)
 								: nothing
 						}
 						@pointerenter=${
@@ -944,11 +930,7 @@ export class EppGrid extends LitElement {
 		return cells;
 	}
 
-	private _onCellPointerDown(
-		index: number,
-		e: PointerEvent,
-		outOfReach: boolean,
-	): void {
+	private _onCellPointerDown(index: number, e: PointerEvent): void {
 		// Touch pointers are implicitly captured by the pointerdown target,
 		// which would retarget the whole stroke to the first cell. Release the
 		// capture so per-cell pointerenter keeps firing as the finger moves
@@ -976,7 +958,10 @@ export class EppGrid extends LitElement {
 		// ("nothing detected here"), which erasing a cell doesn't change. The
 		// panel dismisses this itself after the first showing; this component
 		// stays stateless about it.
-		if (outOfReach) {
+		// Reach comes from the shared scan rather than being threaded in from
+		// the render loop, so any future paint entry point gets it for free
+		// instead of having to re-plumb the flag.
+		if (this._getScan().status[index] !== "in_range") {
 			this.dispatchEvent(
 				new CustomEvent("unreachable-paint", { bubbles: true, composed: true }),
 			);

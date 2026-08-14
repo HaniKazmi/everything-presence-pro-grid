@@ -38,14 +38,15 @@ import {
 	CELL_OVERLAY_SUPPRESS,
 	cellIsInside,
 	cellSetOverlay,
-	defaultOrigin,
 	GRID_CELL_COUNT,
 	type GridOrigin,
 	getRoomBounds,
 	initGridFromRoom,
 	MAX_RANGE,
+	ORIGIN_UNSET,
 	type OverlayMode,
 } from "./lib/grid.js";
+import { CELL_COLOR_ROOM, cellBackgroundCss } from "./lib/heatmap.js";
 import { getHelpUrl, type PanelTab } from "./lib/help-url.js";
 import { applyPerspective } from "./lib/perspective.js";
 import {
@@ -53,7 +54,6 @@ import {
 	boundsToRoomMm,
 	computeMaxRangeMm,
 	computeSensorFov,
-	getVisibleRoomBounds,
 	type SensorFov,
 } from "./lib/room-geometry.js";
 import {
@@ -1064,7 +1064,7 @@ export class EPPGridPanel extends LitElement {
 	@state() _roomDepth = 0; // mm
 	// Grid-cell anchor: where calibration-space (0,0) — the walked
 	// rectangle's front-left corner — falls on the fixed 20x20 canvas.
-	@state() _origin: GridOrigin = defaultOrigin(0);
+	@state() _origin: GridOrigin = ORIGIN_UNSET;
 	// The 4 wizard corners the perspective was solved from, display-only
 	// (drawing the walked quad on the grid); null when never saved.
 	@state() _calibrationCorners: WizardCorner[] | null = null;
@@ -1946,29 +1946,20 @@ export class EPPGridPanel extends LitElement {
 		return this._wizardSensorStateCache;
 	}
 
-	/** Compute the bounding box of inside-room cells (for zoom) */
-	private _getRoomBounds(): {
+	/**
+	 * Padded bounds of every inside-room cell — the render window, the zoom
+	 * extent and the drag clamp, which are all the same rectangle. (They used
+	 * to differ: an FOV-aware variant excluded out-of-cone cells. Once a room
+	 * could extend past the sensor's cone, every inside cell had to count, and
+	 * the two collapsed into one.)
+	 */
+	_getRoomBounds(): {
 		minCol: number;
 		maxCol: number;
 		minRow: number;
 		maxRow: number;
 	} {
 		return getRoomBounds(this._grid);
-	}
-
-	/** Padded bounds of every inside-room cell — used by the editor/controller. */
-	_getVisibleRoomBounds(): {
-		minCol: number;
-		maxCol: number;
-		minRow: number;
-		maxRow: number;
-	} {
-		return getVisibleRoomBounds(
-			this._grid,
-			this._getSensorFov(),
-			this._origin,
-			this._editorMaxRangeMm(),
-		);
 	}
 
 	/** Save the current grid and zone config to the backend */
@@ -2366,8 +2357,8 @@ export class EPPGridPanel extends LitElement {
       display: flex;
       flex-direction: column;
       gap: var(--epp-space-1, 4px);
-      font-size: var(--epp-font-sm, 12px);
-      color: var(--epp-text-secondary, #757575);
+      font-size: var(--epp-font-xs, 12px);
+      color: var(--epp-text-muted, var(--secondary-text-color, #757575));
     }
 
     .unreachable-hint .hatch-legend li {
@@ -2376,41 +2367,15 @@ export class EPPGridPanel extends LitElement {
       gap: var(--epp-space-2, 8px);
     }
 
-    /* Swatches mirror epp-grid's two unreachable fills exactly (see
-       hatchOver / coneShadeOver in lib/heatmap.ts) so the legend and the
-       cells can't drift apart visually. */
+    /* Geometry only — each swatch's fill comes from the SAME
+       cellBackgroundCss() the grid cells use, inline, so the legend cannot
+       drift from what it is describing. */
     .unreachable-hint .swatch {
       flex: 0 0 auto;
-      width: 18px;
-      height: 18px;
+      width: var(--epp-space-4, 16px);
+      height: var(--epp-space-4, 16px);
       border: 1px solid var(--epp-border, #e0e0e0);
-      border-radius: var(--epp-radius-sm, 4px);
-      background-image: repeating-linear-gradient(
-          45deg,
-          transparent,
-          transparent 3px,
-          rgba(0, 0, 0, 0.13) 3px,
-          rgba(0, 0, 0, 0.13) 4px
-        ),
-        repeating-linear-gradient(
-          -45deg,
-          transparent,
-          transparent 3px,
-          rgba(0, 0, 0, 0.13) 3px,
-          rgba(0, 0, 0, 0.13) 4px
-        );
-    }
-
-    .unreachable-hint .swatch.beyond-max-range {
-      background-color: var(--card-background-color, #fff);
-    }
-
-    .unreachable-hint .swatch.out-of-cone {
-      background-color: color-mix(
-        in srgb,
-        var(--card-background-color, #fff) 62%,
-        #808080
-      );
+      border-radius: var(--epp-radius-sm, 6px);
     }
 
     .loading-container {
@@ -2673,9 +2638,6 @@ export class EPPGridPanel extends LitElement {
             .showRestore=${this._showConfigurationRestore}
             .configurations=${this._getConfigurations()}
             .configurationName=${this._configurationName}
-            .perspective=${this._perspective}
-            .maxRangeMm=${this._computeMaxRangeMm()}
-            .sensorFov=${this._getSensorFov()}
             @configuration-name-change=${(e: CustomEvent<string>) => {
 							this._configurationName = e.detail;
 						}}
@@ -3128,7 +3090,7 @@ export class EPPGridPanel extends LitElement {
 		this._perspective = null;
 		this._roomWidth = 0;
 		this._roomDepth = 0;
-		this._origin = defaultOrigin(0);
+		this._origin = ORIGIN_UNSET;
 		this._calibrationCorners = null;
 		this._grid = new Uint8Array(GRID_CELL_COUNT);
 		this._zoneConfigs = INITIAL_ZONE_SLOTS;
@@ -3422,11 +3384,19 @@ export class EPPGridPanel extends LitElement {
 					<p>${this._localize("grid.unreachable_hint")}</p>
 					<ul class="hatch-legend">
 						<li>
-							<span class="swatch out-of-cone" aria-hidden="true"></span>
+							<span
+								class="swatch"
+								style=${cellBackgroundCss(CELL_COLOR_ROOM, "cone")}
+								aria-hidden="true"
+							></span>
 							${this._localize("grid.out_of_cone_hatch")}
 						</li>
 						<li>
-							<span class="swatch beyond-max-range" aria-hidden="true"></span>
+							<span
+								class="swatch"
+								style=${cellBackgroundCss(CELL_COLOR_ROOM, "range")}
+								aria-hidden="true"
+							></span>
 							${this._localize("grid.beyond_max_range_hatch")}
 						</li>
 					</ul>
@@ -3450,8 +3420,6 @@ export class EPPGridPanel extends LitElement {
 				.grid=${this._grid}
 				.zoneConfigs=${this._namedZones()}
 				.targets=${this._targets}
-				.roomWidth=${this._roomWidth}
-				.roomDepth=${this._roomDepth}
 				.origin=${this._origin}
 				.perspective=${this._perspective}
 				.furniture=${this._furniture}
@@ -3732,12 +3700,29 @@ export class EPPGridPanel extends LitElement {
 	 * applied here rather than once at save time because it's a display
 	 * concern, not calibration data.
 	 */
+	// Memoised against its two inputs: the editor re-renders on every radar
+	// frame, and a fresh array each time would also mark epp-grid's `walkedQuad`
+	// property as changed on every one of those renders.
+	private _walkedQuadCache: { x: number; y: number }[] | null = null;
+	private _walkedQuadPerspective: number[] | null = null;
+	private _walkedQuadCorners: WizardCorner[] | null = null;
+
 	private _walkedQuadPoints(): { x: number; y: number }[] | null {
-		if (!this._perspective || !this._calibrationCorners) return null;
 		const perspective = this._perspective;
-		return this._calibrationCorners.map((c) =>
+		const corners = this._calibrationCorners;
+		if (!perspective || !corners) return null;
+		if (
+			this._walkedQuadPerspective === perspective &&
+			this._walkedQuadCorners === corners
+		) {
+			return this._walkedQuadCache;
+		}
+		this._walkedQuadPerspective = perspective;
+		this._walkedQuadCorners = corners;
+		this._walkedQuadCache = corners.map((c) =>
 			applyPerspective(perspective, c.raw_x, c.raw_y),
 		);
+		return this._walkedQuadCache;
 	}
 
 	private _renderSettings(statusBanner: unknown = nothing) {
@@ -3763,8 +3748,6 @@ export class EPPGridPanel extends LitElement {
           .staticMaxDistance=${this._staticMaxDistance}
           .openAccordions=${this._openAccordions}
           .perspective=${this._perspective}
-          .roomWidth=${this._roomWidth}
-          .roomDepth=${this._roomDepth}
           .origin=${this._origin}
           .grid=${this._grid}
           .saving=${this._saving}
@@ -3852,8 +3835,6 @@ export class EPPGridPanel extends LitElement {
                 .grid=${this._grid}
                 .zoneConfigs=${this._namedZones()}
                 .targets=${editorTargets}
-                .roomWidth=${this._roomWidth}
-                .roomDepth=${this._roomDepth}
                 .origin=${this._origin}
                 .walkedQuad=${this._walkedQuadPoints()}
                 .perspective=${this._perspective}

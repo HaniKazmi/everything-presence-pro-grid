@@ -19,14 +19,14 @@ import {
 } from "../lib/furniture.js";
 import { furnitureContrast, hexToRgb } from "../lib/furniture-contrast.js";
 import type { FurnitureItemTone } from "../lib/furniture-tones.js";
-import { defaultOrigin, type GridOrigin } from "../lib/grid.js";
+import { type GridOrigin, ORIGIN_UNSET } from "../lib/grid.js";
 import type { SidebarTab } from "../lib/view-hash.js";
 import { defaultLocalize, type LocalizeFn } from "../localize.js";
 
 export class EppFurnitureOverlay extends LitElement {
 	@property({ attribute: false }) furniture: FurnitureItem[] = [];
 	@property({ attribute: false }) selectedFurnitureId: string | null = null;
-	@property({ attribute: false }) origin: GridOrigin = defaultOrigin(3000);
+	@property({ attribute: false }) origin: GridOrigin = ORIGIN_UNSET;
 	@property({ type: Number }) cellPx = 28;
 	// The grid's inter-cell gap in px. Furniture maps a cell to `cellPx + gapPx`
 	// so it stays on the grid's pitch: 1px with gridlines, 0 in the clean-map

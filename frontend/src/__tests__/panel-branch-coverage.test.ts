@@ -5,6 +5,7 @@
 import { render } from "lit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { EPPGridPanel } from "../eppgrid-panel.js";
+import { seedElementGrid, seedPanelGrid } from "./helpers/seed-grid.js";
 import "../eppgrid-panel.js";
 import "../components/epp-live-sidebar.js";
 import "../components/epp-zone-sidebar.js";
@@ -12,12 +13,7 @@ import "../components/epp-settings-view.js";
 import "../components/epp-wizard.js";
 import type { EppSettingsView } from "../components/epp-settings-view.js";
 import { TARGET_COLORS } from "../constants.js";
-import {
-	CELL_ROOM_BIT,
-	cellSetZone,
-	GRID_CELL_COUNT,
-	initGridFromRoom,
-} from "../lib/grid.js";
+import { CELL_ROOM_BIT, cellSetZone, GRID_CELL_COUNT } from "../lib/grid.js";
 import { ZONE_COLORS, ZONE_TYPE_DEFAULTS } from "../lib/zone-defaults.js";
 import { createZoneEngineState } from "../lib/zone-engine.js";
 import { setupLocalize } from "../localize.js";
@@ -29,9 +25,7 @@ function createPanel() {
 		connection: { subscribeMessage: vi.fn().mockResolvedValue(() => {}) },
 	};
 	const a = el as any;
-	const __aInit = initGridFromRoom(3000, 4000);
-	a._grid = __aInit.grid;
-	a._origin = __aInit.origin;
+	seedPanelGrid(a);
 	a._zoneConfigs = [
 		{ type: "default", trigger: 5, renew: 3, timeout: 10, handoff_timeout: 3 },
 		null,
@@ -115,9 +109,7 @@ function createSettingsView(
 	overrides?: Partial<Record<string, unknown>>,
 ): EppSettingsView {
 	const el = document.createElement("epp-settings-view") as EppSettingsView;
-	const __elInit = initGridFromRoom(3000, 4000);
-	el.grid = __elInit.grid;
-	el.origin = __elInit.origin;
+	seedElementGrid(el);
 	el.perspective = [1, 0, 0, 0, 1, 0, 0, 0];
 	el.roomWidth = 3000;
 	el.roomDepth = 4000;
