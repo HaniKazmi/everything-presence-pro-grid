@@ -3849,6 +3849,7 @@ export class EPPGridPanel extends LitElement {
                 .targets=${editorTargets}
                 .origin=${this._origin}
                 .walkedQuad=${this._walkedQuadPoints()}
+                .showSensor=${true}
                 .perspective=${this._perspective}
                 .furniture=${this._furniture}
                 .selectedFurnitureId=${this._selectedFurnitureId}
