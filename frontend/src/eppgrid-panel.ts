@@ -55,6 +55,7 @@ import {
 	computeMaxRangeMm,
 	computeSensorFov,
 	type SensorFov,
+	sensorFacingEdge,
 } from "./lib/room-geometry.js";
 import {
 	buildSparseEntities,
@@ -2225,7 +2226,16 @@ export class EPPGridPanel extends LitElement {
 
 	/** Initialize grid from room dimensions after wizard finishes */
 	private _initGridFromRoom(): void {
-		const { grid, origin } = initGridFromRoom(this._roomWidth, this._roomDepth);
+		// Reserve the spare line against the edge the sensor actually backs
+		// onto — `_perspective` is already the freshly-saved calibration by
+		// the time the wizard calls this.
+		const { grid, origin } = initGridFromRoom(
+			this._roomWidth,
+			this._roomDepth,
+			sensorFacingEdge(
+				this._perspective ? computeSensorFov(this._perspective) : null,
+			),
+		);
 		this._grid = grid;
 		this._origin = origin;
 	}

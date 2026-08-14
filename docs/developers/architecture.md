@@ -829,12 +829,26 @@ so the painted room can be extended in any direction (including toward the
 sensor) without moving any already-painted cell. `cellCenterMm` is the single
 source of that conversion; `defaultOrigin(roomWidth)` reproduces the pre-0.95
 derived anchor for layouts stored without one, and `initGridFromRoom` seeds the
-first room rectangle with a free ring around it so all four directions are
-immediately paintable. `recentreGrid(grid, origin)` rebalances a room that has
-been painted flush against a canvas edge into free space on the opposite side,
-moving the origin with it; it returns the same references when there is nothing
-to shift, which is how callers detect a real shift (the device's heatmap is
-indexed by cell position and must be reset).
+first room rectangle centred on the canvas except along the axis the sensor is
+mounted on, where it gets a single free line against the *dead edge* instead of
+half the slack — deliberately asymmetric, since the cells behind the mount are
+out-of-cone dead canvas but one of them is what makes the strip beside the
+sensor paintable. Which edge that is comes from the calibration
+(`sensorFacingEdge`/`sensorDeadEdge` in room-geometry), never from an
+assumption: the wizard is explicit that the sensor "can be anywhere", so a
+side-mounted sensor has live floor above the room and dead canvas off to one
+side. `recentreGrid(grid, origin, deadEdge)` rebalances a room that has been
+painted flush against a canvas edge into free space on the opposite side,
+moving the origin with it. Shifts along the dead axis are capped in BOTH
+directions so that reserved line is neither multiplied nor consumed (the other
+axis rebalances freely), and both axes are clamped to
+`ORIGIN_MAX_COL`/`ORIGIN_MAX_ROW`: the shifts accumulate onto the previous
+origin and are self-limiting only while the room *grows*, so the clamp is what
+keeps the panel from ever holding an origin `set_room_layout` would reject. It
+returns the same references when there is nothing to shift, which is how
+callers detect a real shift (the device's heatmap is indexed by cell position
+and must be reset). `applyLayout` commits the shifted pair only once the save
+is acknowledged, so a rejected save leaves panel and device still agreeing.
 
 **coordinates.ts** — `mapTargetToGridCell(x, y, origin)` maps room-space
 coordinates to fractional grid cell position, relative to the stored grid

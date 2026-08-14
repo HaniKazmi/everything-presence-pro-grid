@@ -18,6 +18,15 @@ GRID_COLS = 20
 GRID_ROWS = 20
 GRID_CELL_SIZE_MM = 300  # Fixed 300mm x 300mm cells
 
+# Widest origin, in whole cells, that ``set_room_layout`` accepts on either
+# axis. Three canvases of slack: far beyond anything a real room reaches,
+# while still rejecting junk. The panel clamps ``recentreGrid``'s output to
+# the same numbers, so a well-behaved client never trips this — it is the
+# backstop, not the enforcement. Mirrors ``ORIGIN_MAX_COL``/``ORIGIN_MAX_ROW``
+# in ``frontend/src/lib/grid.ts``; the two MUST agree.
+ORIGIN_MAX_COL = 3 * GRID_COLS
+ORIGIN_MAX_ROW = 3 * GRID_ROWS
+
 
 def default_origin(room_width: float) -> tuple[int, int]:
     """Grid anchor implied by a layout stored without an explicit ``origin``.
@@ -35,6 +44,7 @@ def default_origin(room_width: float) -> tuple[int, int]:
     """
     room_cols = max(1, -(-int(room_width) // GRID_CELL_SIZE_MM))
     return (GRID_COLS - room_cols) // 2, 0
+
 
 # ESPHome API
 DEFAULT_PORT = 6053

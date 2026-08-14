@@ -1577,3 +1577,123 @@ describe("settings view — hardware capability gating", () => {
 		});
 	});
 });
+
+describe("unreachable-paint hint wiring (panel inline)", () => {
+	const KEY = "epp_unreachable_hint_dismissed";
+
+	afterEach(() => {
+		localStorage.removeItem(KEY);
+	});
+
+	/** Fire the event epp-grid dispatches on the first out-of-reach stroke. */
+	function paintUnreachable(c: HTMLElement): void {
+		const grid = c.querySelector("epp-grid") as HTMLElement;
+		expect(grid, "editor should render an epp-grid").toBeTruthy();
+		grid.dispatchEvent(
+			new CustomEvent("unreachable-paint", { bubbles: true, composed: true }),
+		);
+	}
+
+	it("shows the hint the first time a stroke touches an out-of-reach cell", () => {
+		const a = createPanel() as any;
+		a._view = "editor";
+		const c = renderTo(a._renderEditor());
+
+		expect(a._showUnreachableHint).toBe(false);
+		paintUnreachable(c);
+		expect(a._showUnreachableHint).toBe(true);
+	});
+
+	it("stays hidden when the user dismissed it in an earlier session", () => {
+		localStorage.setItem(KEY, "1");
+		const a = createPanel() as any;
+		a._view = "editor";
+		const c = renderTo(a._renderEditor());
+
+		paintUnreachable(c);
+		expect(a._showUnreachableHint).toBe(false);
+	});
+
+	it("legends BOTH unreachable states, with distinct swatches", () => {
+		// The whole point of showing it at the moment of the first stroke:
+		// out-of-cone is unfixable, beyond-max-range is a settings change,
+		// and they are drawn differently. Identical swatches would make the
+		// legend useless.
+		const a = createPanel() as any;
+		a._showUnreachableHint = true;
+		const c = renderTo(a._renderUnreachableHint());
+
+		const swatches = c.querySelectorAll(".hatch-legend .swatch");
+		expect(swatches.length).toBe(2);
+		const [cone, range] = [...swatches].map(
+			(s) => s.getAttribute("style") ?? "",
+		);
+		expect(cone).not.toBe(range);
+		expect(cone).toContain("color-mix");
+		expect(range).not.toContain("color-mix");
+	});
+
+	it("dismissing hides it and remembers the choice", () => {
+		const a = createPanel() as any;
+		a._showUnreachableHint = true;
+		const c = renderTo(a._renderUnreachableHint());
+
+		const close = c.querySelector("epp-icon-button") as HTMLElement;
+		expect(close, "hint should render a dismiss button").toBeTruthy();
+		close.click();
+
+		expect(a._showUnreachableHint).toBe(false);
+		expect(localStorage.getItem(KEY)).toBe("1");
+	});
+
+	it("renders nothing while hidden", () => {
+		const a = createPanel() as any;
+		a._showUnreachableHint = false;
+		const c = renderTo(a._renderUnreachableHint());
+		expect(c.querySelector(".unreachable-hint")).toBeNull();
+	});
+});
+
+describe("walked-quad outline (panel inline)", () => {
+	const CORNERS = [
+		{ raw_x: -1000, raw_y: 500, offset_side: 0, offset_fb: 0 },
+		{ raw_x: 1000, raw_y: 500, offset_side: 0, offset_fb: 0 },
+		{ raw_x: 1000, raw_y: 3000, offset_side: 0, offset_fb: 0 },
+		{ raw_x: -1000, raw_y: 3000, offset_side: 0, offset_fb: 0 },
+	];
+
+	it("projects all four walked corners through the perspective", () => {
+		const a = createPanel() as any;
+		a._calibrationCorners = CORNERS;
+		const pts = a._walkedQuadPoints();
+
+		expect(pts).toHaveLength(4);
+		for (const p of pts) {
+			expect(Number.isFinite(p.x)).toBe(true);
+			expect(Number.isFinite(p.y)).toBe(true);
+		}
+	});
+
+	it("returns null when the device has no stored corners", () => {
+		const a = createPanel() as any;
+		a._calibrationCorners = null;
+		expect(a._walkedQuadPoints()).toBeNull();
+	});
+
+	it("memoises, so a radar frame doesn't re-mark walkedQuad as changed", () => {
+		const a = createPanel() as any;
+		a._calibrationCorners = CORNERS;
+		expect(a._walkedQuadPoints()).toBe(a._walkedQuadPoints());
+	});
+
+	it("recomputes when the calibration changes", () => {
+		const a = createPanel() as any;
+		a._calibrationCorners = CORNERS;
+		const first = a._walkedQuadPoints();
+		a._calibrationCorners = CORNERS.map((c) => ({
+			...c,
+			raw_y: c.raw_y + 100,
+		}));
+		expect(a._walkedQuadPoints()).not.toBe(first);
+	});
+});

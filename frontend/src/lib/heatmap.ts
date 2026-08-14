@@ -49,19 +49,29 @@ export type CellHatch = "none" | "range" | "cone";
  * parser — the cells would render with no background at all under test while
  * looking correct in a browser.
  *
+ * An overlay stripe is a LAYER here rather than a declaration of its own for
+ * exactly the same reason the longhands are unconditional: appending a second
+ * `background-image` after this one silently wins the cascade and erases the
+ * hatch, which leaves a beyond-max-range overlay cell — whose only marker IS
+ * the hatch — pixel-identical to a fully covered one. Stripe first so it sits
+ * on top; both patterns are mostly transparent, so they read together.
+ *
  * @param base The cell's own fill (from `getCellColor`).
  * @param hatch Which unreachable decoration to lay over it.
+ * @param stripe Overlay stripe gradient(s), or "" for none.
  */
 export function cellBackgroundCss(
 	base: string,
 	hatch: CellHatch = "none",
+	stripe = "",
 ): string {
 	const color =
 		hatch === "cone"
 			? `color-mix(in srgb, ${base} ${OUT_OF_CONE_WASH_PCT}%, #808080)`
 			: base;
+	const layers = [stripe, hatch === "none" ? "" : CROSS_HATCH].filter(Boolean);
 	return `background-color: ${color}; background-image: ${
-		hatch === "none" ? "none" : CROSS_HATCH
+		layers.length > 0 ? layers.join(", ") : "none"
 	};`;
 }
 

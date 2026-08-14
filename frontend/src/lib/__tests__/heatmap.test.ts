@@ -10,6 +10,7 @@ import {
 import {
 	CELL_COLOR_OUTSIDE,
 	CELL_COLOR_ROOM,
+	cellBackgroundCss,
 	fadedRoomColor,
 	getCellColor,
 	overlayStripeGradient,
@@ -93,6 +94,52 @@ describe("overlayStripeGradient", () => {
 
 	it("returns empty string for unknown kinds", () => {
 		expect(overlayStripeGradient(99, 4)).toBe("");
+	});
+});
+
+describe("cellBackgroundCss", () => {
+	const countGradients = (css: string) =>
+		css.match(/repeating-linear-gradient/g)?.length ?? 0;
+
+	it("emits both longhands, with no image, for a plain cell", () => {
+		const css = cellBackgroundCss("#abc");
+		expect(css).toContain("background-color: #abc;");
+		expect(css).toContain("background-image: none;");
+	});
+
+	it("washes the base toward grey for the out-of-cone hatch", () => {
+		const css = cellBackgroundCss(CELL_COLOR_ROOM, "cone");
+		expect(css).toContain("color-mix(in srgb,");
+		expect(css).toContain("#808080");
+		expect(countGradients(css)).toBe(2); // the cross-hatch's two angles
+	});
+
+	it("keeps the base colour for the beyond-max-range hatch", () => {
+		const css = cellBackgroundCss("#abc", "range");
+		expect(css).toContain("background-color: #abc;");
+		expect(countGradients(css)).toBe(2);
+	});
+
+	it("stacks an overlay stripe ON TOP of the hatch rather than replacing it", () => {
+		// The regression this guards: the stripe used to be appended as its
+		// own `background-image` declaration after this one, so it won the
+		// cascade and erased the hatch. A beyond-max-range overlay cell —
+		// whose ONLY unreachable marker is that hatch — then rendered
+		// identically to a fully covered one.
+		const stripe = overlayStripeGradient(CELL_OVERLAY_INTERFERENCE, 5);
+		const css = cellBackgroundCss("#abc", "range", stripe);
+		const images = css.slice(css.indexOf("background-image:"));
+		expect(css.match(/background-image:/g)?.length).toBe(1);
+		expect(countGradients(images)).toBe(3); // 1 stripe + 2 hatch angles
+		// Stripe first = topmost layer.
+		expect(images.indexOf("-45deg")).toBeLessThan(images.indexOf("45deg,"));
+	});
+
+	it("emits the stripe alone when the cell is reachable", () => {
+		const stripe = overlayStripeGradient(CELL_OVERLAY_ENTRY, 6);
+		const css = cellBackgroundCss("#abc", "none", stripe);
+		expect(countGradients(css)).toBe(1);
+		expect(css).not.toContain("none;");
 	});
 });
 

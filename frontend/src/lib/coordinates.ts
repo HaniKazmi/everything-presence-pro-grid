@@ -34,7 +34,22 @@ export function mapTargetToPercent(
 /**
  * Map a target to a fractional grid cell position (col, row).
  * Returns null if the room isn't calibrated (no origin to map against).
+ *
+ * Overloaded on the origin's nullability: callers holding a real origin get a
+ * non-nullable result, so they don't carry an unreachable null branch (and,
+ * with it, a branch no test can ever cover). Only the uncalibrated-device path
+ * passes `null` and has to handle it.
  */
+export function mapTargetToGridCell(
+	targetX: number,
+	targetY: number,
+	origin: GridOrigin,
+): { col: number; row: number };
+export function mapTargetToGridCell(
+	targetX: number,
+	targetY: number,
+	origin: GridOrigin | null,
+): { col: number; row: number } | null;
 export function mapTargetToGridCell(
 	targetX: number,
 	targetY: number,

@@ -52,10 +52,16 @@ import { defaultLocalize, type LocalizeFn } from "../localize.js";
 // Cell decorations for painted overlays. Pitch (6px entry, 5px the others)
 // preserved from the original hand-written gradients; the gradient itself is
 // shared with the overlay-sidebar swatches via overlayStripeGradient.
-const OVERLAY_STRIPE_CSS: Record<number, string> = {
-	[CELL_OVERLAY_ENTRY]: `background-image: ${overlayStripeGradient(CELL_OVERLAY_ENTRY, 6)};`,
-	[CELL_OVERLAY_INTERFERENCE]: `background-image: ${overlayStripeGradient(CELL_OVERLAY_INTERFERENCE, 5)};`,
-	[CELL_OVERLAY_SUPPRESS]: `background-image: ${overlayStripeGradient(CELL_OVERLAY_SUPPRESS, 5)};`,
+// Bare gradients, not declarations: they are handed to cellBackgroundCss as a
+// background-image LAYER, since a second background-image declaration would
+// override the unreachable hatch instead of stacking with it.
+const OVERLAY_STRIPE_GRADIENT: Record<number, string> = {
+	[CELL_OVERLAY_ENTRY]: overlayStripeGradient(CELL_OVERLAY_ENTRY, 6),
+	[CELL_OVERLAY_INTERFERENCE]: overlayStripeGradient(
+		CELL_OVERLAY_INTERFERENCE,
+		5,
+	),
+	[CELL_OVERLAY_SUPPRESS]: overlayStripeGradient(CELL_OVERLAY_SUPPRESS, 5),
 };
 
 export class EppGrid extends LitElement {
@@ -872,7 +878,15 @@ export class EppGrid extends LitElement {
 					fill = "transparent";
 					hatch = "none";
 				}
-				const bg = cellBackgroundCss(fill, hatch);
+				// Reach is deliberately NOT a condition — an entry-point or
+				// interference overlay painted on an out-of-reach cell is
+				// still real, saved state, and hiding its stripe would make
+				// it un-editable in place.
+				const stripe =
+					!plain && showOverlays && inside
+						? (OVERLAY_STRIPE_GRADIENT[cellOverlay(cellVal)] ?? "")
+						: "";
+				const bg = cellBackgroundCss(fill, hatch, stripe);
 				let occupancyStyle = "";
 				// Plain mode drops the occupancy glow (a detection-zone cue).
 				// Reach is deliberately NOT a condition: a zone can span reachable
@@ -889,23 +903,14 @@ export class EppGrid extends LitElement {
 						occupancyStyle = `position: relative; z-index: 1; box-shadow: 0 0 8px 1px color-mix(in srgb, ${zoneColor} 60%, ${mixBase});`;
 					}
 				}
-				// Reach is not a condition here either — an entry-point or
-				// interference overlay painted on an out-of-reach cell is still
-				// real, saved state, and hiding its stripe would make it
-				// un-editable in place.
-				const overlayMarker =
-					!plain && showOverlays && inside
-						? (OVERLAY_STRIPE_CSS[cellOverlay(cellVal)] ?? "")
-						: "";
 				// Paint handlers exist on every cell in the editor — including cells
 				// out of the sensor's reach (out of the 120° cone or beyond the
 				// configured max range). A room can extend past what the sensor can
 				// currently see; the cross-hatch stays as a decoration explaining why
 				// nothing will be detected there (the panel legends both hatches in
 				// its _renderUnreachableHint), not a restriction on what can be
-				// painted. The live grid stays a
-				// passive display (hover there used to dispatch cell-paint events
-				// nothing listened to).
+				// painted. The live grid stays a passive display (hover there
+				// used to dispatch cell-paint events nothing listened to).
 				const paintable = this.editable;
 				// Cells stay <div>s deliberately: they form a pointer-driven
 				// painting surface (no discrete click semantics), and 400 focusable
@@ -914,7 +919,7 @@ export class EppGrid extends LitElement {
 					<div
 						class="cell"
 						data-idx="${idx}"
-						style="${bg} width: ${cellPx}px; height: ${cellPx}px; ${occupancyStyle} ${overlayMarker}"
+						style="${bg} width: ${cellPx}px; height: ${cellPx}px; ${occupancyStyle}"
 						@pointerdown=${
 							paintable
 								? (e: PointerEvent) => this._onCellPointerDown(idx, e)

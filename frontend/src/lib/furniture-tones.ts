@@ -22,7 +22,6 @@ export function computeFurnitureTones(
 			item.y + item.height / 2,
 			origin,
 		);
-		if (!pos) continue;
 		const idx = targetCellIndex(pos);
 		if (idx === null) continue;
 		const rgb = readCellRgb(idx);

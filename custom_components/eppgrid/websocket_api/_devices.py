@@ -23,6 +23,8 @@ from homeassistant.helpers import entity_registry as er
 from ..const import DOMAIN
 from ..const import GRID_COLS
 from ..const import GRID_ROWS
+from ..const import ORIGIN_MAX_COL
+from ..const import ORIGIN_MAX_ROW
 from ..const import STATIC_ON_DELAY_MAX
 from ..const import empty_zone_slots
 from ..device_manager._helpers import _esphome_object_id
@@ -381,20 +383,22 @@ async def websocket_set_setup(
         # grid-width off its default centred position; that is wrong,
         # because the panel's auto-recentre (recentreGrid) adds its shift to
         # the PREVIOUS origin, so repeatedly extending a room toward one
-        # wall and applying accumulates. Extending a narrow room leftwards
-        # crosses +-19 on the second apply and the save then fails
-        # validation with the new origin already committed to panel state —
-        # an error the user cannot clear. Drift is self-limiting (each cycle
-        # grows the room until it fills the canvas, after which no free
-        # margin remains to shift into), so three canvases of slack is far
-        # more than anything reachable while still rejecting junk.
+        # wall and applying accumulates. Nor is that accumulation bounded on
+        # its own: it self-limits only while the room GROWS, and a room
+        # repainted flush against one edge and trimmed on the other keeps a
+        # full margin to shift into forever. The panel therefore clamps
+        # recentreGrid's output to these same numbers, so a well-behaved
+        # client cannot reach the bound at all -- what remains here is the
+        # backstop against junk, not the enforcement. (It matters that the
+        # clamp lives in the panel: a rejection here lands with the offending
+        # origin already committed to panel state, where no retry clears it.)
         #
         # Omitted by clients that predate this field; the connection layer
         # falls back to the historical room_width-derived value in that case.
         vol.Optional("origin"): vol.Schema(
             {
-                vol.Required("col"): vol.All(int, vol.Range(min=-3 * GRID_COLS, max=3 * GRID_COLS)),
-                vol.Required("row"): vol.All(int, vol.Range(min=-3 * GRID_ROWS, max=3 * GRID_ROWS)),
+                vol.Required("col"): vol.All(int, vol.Range(min=-ORIGIN_MAX_COL, max=ORIGIN_MAX_COL)),
+                vol.Required("row"): vol.All(int, vol.Range(min=-ORIGIN_MAX_ROW, max=ORIGIN_MAX_ROW)),
             }
         ),
     }
