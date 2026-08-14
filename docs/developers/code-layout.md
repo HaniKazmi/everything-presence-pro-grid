@@ -270,37 +270,8 @@ The shipping firmware variants — each is a thin top-level YAML that includes t
 
 - `wifi-ble-co2.yaml` — Everything Presence Pro, Wi-Fi, with BLE and CO2.
 - `ethernet-ble-co2.yaml` — Everything Presence Pro, Ethernet, with BLE and CO2.
-- `wifi-ble-lite.yaml` — Everything Presence Lite, bare board (the CO2 module is
-    an add-on). The Lite is Wi-Fi-only, so it has no Ethernet counterpart.
-- `wifi-ble-lite-co2.yaml` — Everything Presence Lite with the CO2 add-on
-    fitted.
-
-These are what CI compiles and what `esphome compile` is pointed at locally.
-
-### `remote/`
-
-One thin twin per variant, and what `dashboard_import.package_import_url`
-advertises — so this, not `variants/`, is what ESPHome Device Builder imports
-when someone adopts a device. Each includes its variant unchanged and overrides
-one substitution: `epp_components_source`, which selects where the `epp`
-external component is fetched from.
-
-The split exists because ESPHome resolves a `type: local` component path against
-the directory of the *top-level* config, not the file that declares it. In this
-repo that is `firmware/variants/`, so the default `../components` is correct.
-For an imported package the top level is `/config/esphome`, where the same
-string demands a `/config/components` directory that only this repo has, and the
-build fails before compiling anything. The twins point at a git source instead,
-so an adopted device needs no files copied onto the Home Assistant box.
-
-The same rule governs `esphome.includes`, which is why `wifi-base.yaml` names
-`<epp_wifi_diag.h>` bare rather than by path: the header is reachable because
-the component puts `firmware/lib` on `lib_extra_dirs`, computed from its own
-`__file__` so it follows a git-fetched copy.
-
-`tests/test_firmware_remote_entrypoints.py` keeps the two directories in step —
-every variant has a twin, the twin only overrides the source, and its `ref`
-matches the `@ref` its variant's import URL is pinned to.
+- `wifi-ble-lite.yaml` — Everything Presence Lite, with BLE and CO2. The Lite is
+    Wi-Fi-only, so it has no Ethernet counterpart.
 
 ### `common/`
 

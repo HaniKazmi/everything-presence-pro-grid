@@ -31,10 +31,6 @@ from tests.esphome_yaml import load_yaml
 
 VARIANTS_DIR = REPO_ROOT / "firmware" / "variants"
 VARIANT_FILES = sorted(VARIANTS_DIR.glob("*.yaml"))
-# The adoption entry points (see tests/test_firmware_remote_entrypoints.py). They
-# carry a third baked-in URL — the git repo the `epp` component is fetched from —
-# and it needs the same treatment as the other two.
-REMOTE_FILES = sorted((REPO_ROOT / "firmware" / "remote").glob("*.yaml"))
 
 # The upstream owner. Allowed to appear only where it is *declared* as a
 # default, never inlined into a URL.
@@ -81,17 +77,6 @@ def test_no_literal_owner_left_in_a_variant(variant: Path) -> None:
     assert UPSTREAM_OWNER not in variant.read_text(), (
         f"{variant.name} names {UPSTREAM_OWNER!r} directly. Use "
         f"${{epp_repo_owner}} / ${{epp_repo_name}} so a fork's CI can retarget it."
-    )
-
-
-@pytest.mark.parametrize("remote", REMOTE_FILES, ids=lambda p: p.stem)
-def test_no_literal_owner_left_in_a_remote_entrypoint(remote: Path) -> None:
-    """A literal owner here sends a fork's adopted devices to upstream's
-    component source — the fork's own C++ changes would never be compiled in,
-    while its YAML would be."""
-    assert UPSTREAM_OWNER not in remote.read_text(), (
-        f"{remote.name} names {UPSTREAM_OWNER!r} directly. Use "
-        f"${{epp_repo_owner}} / ${{epp_repo_name}} so a fork's devices fetch the fork."
     )
 
 
