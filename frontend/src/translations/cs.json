@@ -19,6 +19,8 @@
 		"clear": "Vymazat",
 		"ok": "OK",
 		"unreachable_hint": "Šrafované buňky jsou mimo současný dosah senzoru. Zvýšení maximální vzdálenosti (Nastavení → Rozsahy detekce) může některé z nich dostat do dosahu — zorné pole senzoru je pevné, takže některé zůstanou vždy mimo dosah.",
+		"sensor_position": "Poloha senzoru a zorné pole",
+		"sensor_off_grid": "Senzor je mimo mapu v tomto směru",
 		"unreachable_hint_dismiss": "Skrýt",
 		"out_of_cone_hatch": "Mimo 120° zorné pole senzoru — zde nemůže nikdy detekovat přítomnost.",
 		"beyond_max_range_hatch": "V zorném poli senzoru, ale za nastavenou maximální vzdáleností."

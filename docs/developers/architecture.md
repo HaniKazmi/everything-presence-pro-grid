@@ -705,8 +705,13 @@ compose `<epp-grid>` with the appropriate sidebars.
     plus live per-target movement-trail polylines (`trails`, frontend-only,
     ephemeral — the last ~60 positions per target slot, unrelated to the
     firmware-persisted heatmap data), and the dashed `walkedQuad` outline of the
-    four calibration points — editor-only, passed explicitly by `_renderEditor`
-    rather than derived
+    four calibration points. Two overlays are editor-only, both passed
+    explicitly by `_renderEditor` rather than derived: the `walkedQuad` outline,
+    and the `showSensor` marker — the mount's own position plus the two rays of
+    its 120° cone, which is what makes the hatching legible once you know the
+    sensor can be on any wall. The cone rays are truncated geometrically
+    (`clipSegmentToWindow`) so they render as open segments without polygon
+    boundary edges and remain directly unit-testable under jsdom
 - `<epp-live-sidebar>` — presence/zone/environment sensor display
 - `<epp-zone-sidebar>` — zone list, type controls, add/remove
 - `<epp-overlay-sidebar>` — entry-point / interference / suppress paint controls

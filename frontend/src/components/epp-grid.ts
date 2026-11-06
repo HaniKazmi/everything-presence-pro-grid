@@ -64,6 +64,52 @@ const OVERLAY_STRIPE_GRADIENT: Record<number, string> = {
 	[CELL_OVERLAY_SUPPRESS]: overlayStripeGradient(CELL_OVERLAY_SUPPRESS, 5),
 };
 
+type WindowPoint = { x: number; y: number };
+
+/**
+ * Liang-Barsky clip of a segment against the render window (0..100 in both
+ * axes), returning null when it misses the window entirely.
+ *
+ * Clipping in code keeps the cone rays cleanly truncated as open segments
+ * (without growing false boundary edges like a clipped polygon) and keeps
+ * the geometry directly unit-testable under jsdom, which doesn't implement
+ * SVG/CSS clipping.
+ */
+export function clipSegmentToWindow(
+	a: WindowPoint,
+	b: WindowPoint,
+): [WindowPoint, WindowPoint] | null {
+	const dx = b.x - a.x;
+	const dy = b.y - a.y;
+	let t0 = 0;
+	let t1 = 1;
+	const limits: [number, number][] = [
+		[-dx, a.x],
+		[dx, 100 - a.x],
+		[-dy, a.y],
+		[dy, 100 - a.y],
+	];
+	for (const [p, q] of limits) {
+		if (p === 0) {
+			// Parallel to this edge: inside only if it starts inside.
+			if (q < 0) return null;
+			continue;
+		}
+		const r = q / p;
+		if (p < 0) {
+			if (r > t1) return null;
+			if (r > t0) t0 = r;
+		} else {
+			if (r < t0) return null;
+			if (r < t1) t1 = r;
+		}
+	}
+	return [
+		{ x: a.x + t0 * dx, y: a.y + t0 * dy },
+		{ x: a.x + t1 * dx, y: a.y + t1 * dy },
+	];
+}
+
 export class EppGrid extends LitElement {
 	@property({ attribute: false }) grid: Uint8Array = new Uint8Array(0);
 	@property({ attribute: false }) zoneConfigs: (ZoneConfig | null)[] = [];
@@ -79,6 +125,15 @@ export class EppGrid extends LitElement {
 	@property({ attribute: false }) walkedQuad:
 		| { x: number; y: number }[]
 		| null = null;
+	/**
+	 * Draw the sensor's own position and the 120° cone spreading out of it.
+	 *
+	 * Editor-only, like `walkedQuad`: it is the explanation for why cells are
+	 * hatched — and, since the mount can be on any wall, for why the room sits
+	 * where it does on the canvas — which is a calibration question, not
+	 * something the glanceable live view or the card should carry.
+	 */
+	@property({ type: Boolean }) showSensor = false;
 	@property({ attribute: false }) perspective: number[] | null = null;
 	@property({ attribute: false }) furniture: FurnitureItem[] = [];
 	@property({ attribute: false }) selectedFurnitureId: string | null = null;
@@ -580,6 +635,70 @@ export class EppGrid extends LitElement {
 			z-index: 12;
 		}
 
+		/* width/height are load-bearing, not belt-and-braces: an svg is a
+		   replaced element with an intrinsic 1:1 ratio from its viewBox, and
+		   inset:0 alone leaves height:auto, which resolves from that ratio
+		   instead of stretching. The box then came out square (515x515) over a
+		   515x387 wrapper, so viewBox y was scaled by 1.33 and the cone drew
+		   below the map, across the caption. */
+		.sensor-cone {
+			position: absolute;
+			inset: 0;
+			width: 100%;
+			height: 100%;
+			overflow: hidden;
+			pointer-events: none;
+			z-index: 11;
+		}
+
+		/* Outline only. A filled wedge would restate what the cross-hatch
+		   already says, and wash every zone colour underneath it while doing
+		   so; the outline adds the one thing the hatch cannot show, which is
+		   that the cone continues past the painted room. */
+		.sensor-cone line {
+			fill: none;
+			stroke: color-mix(in srgb, var(--epp-accent, #03a9f4) 55%, transparent);
+			stroke-width: 1;
+			stroke-dasharray: 3 2.5;
+			vector-effect: non-scaling-stroke;
+		}
+
+		/* Square box rotated by --sensor-angle; the ::after wedge is the
+		   facing notch, so the whole glyph reads as "pointed that way". */
+		.sensor-mount {
+			position: absolute;
+			width: 11px;
+			height: 11px;
+			margin: -5.5px 0 0 -5.5px;
+			border-radius: 50%;
+			background: var(--epp-accent, #03a9f4);
+			border: 2px solid var(--epp-surface, #fff);
+			box-sizing: border-box;
+			pointer-events: none;
+			z-index: 13;
+		}
+
+		.sensor-mount::after {
+			content: "";
+			position: absolute;
+			left: 50%;
+			top: 50%;
+			width: 0;
+			height: 0;
+			border-left: 5px solid var(--epp-accent, #03a9f4);
+			border-top: 3.5px solid transparent;
+			border-bottom: 3.5px solid transparent;
+			transform: rotate(var(--sensor-angle, 0deg)) translateX(3px)
+				translateY(-3.5px);
+			transform-origin: 0 0;
+		}
+
+		/* Off-grid: the dot is a lie (the sensor isn't on the boundary), so
+		   drop it and keep only the arrow pointing at where it really is. */
+		.sensor-mount.off-grid {
+			background: transparent;
+			border-color: transparent;
+		}
 		.grid-dimensions {
 			text-align: center;
 			font-size: 12px;
@@ -697,6 +816,7 @@ export class EppGrid extends LitElement {
 					${this._renderVisibleCells(scan.status, minCol, maxCol, minRow, maxRow, cellPx, scan.rawBounds)}
 				</div>
 				${this._renderWalkedQuad(minCol, minRow, visCols, visRows)}
+				${this._renderSensor(minCol, minRow, visCols, visRows)}
 				${this._renderFurnitureOverlay(cellPx, gapPx, minCol, minRow, visCols, visRows)}
 				${this._renderTargetDots(minCol, maxCol, minRow, maxRow, visCols, visRows)}
 				${this._renderHeatmap(cellPx, minCol, minRow, visCols, visRows)}
@@ -1338,6 +1458,123 @@ export class EppGrid extends LitElement {
 				stroke-dasharray="1.6 1.2" vector-effect="non-scaling-stroke"
 			/>
 		</svg>`;
+	}
+
+	/**
+	 * The sensor itself: a mount glyph at its calibration-space position, with
+	 * the 120° cone it can actually see fanning out to the configured max
+	 * range.
+	 *
+	 * The wizard lets the sensor be mounted anywhere, and calibration space is
+	 * defined by the walked rectangle rather than by the mount, so "where is it
+	 * and which way is it pointed" is genuinely not derivable by eye from the
+	 * room outline. Drawing it makes the hatching self-explanatory.
+	 *
+	 * Two geometry notes:
+	 *  - The cone is two open rays, each truncated at the window edge by
+	 *    `clipSegmentToWindow`, rather than a filled or closed wedge. A closed
+	 *    polygon clipped to the window grows edges ALONG that boundary, which
+	 *    read as cone edges that aren't there; a fill would restate what the
+	 *    cross-hatch already says while washing out every zone colour under it.
+	 *    Both endpoints go through the same cell mapping the cells use, so the
+	 *    rays stay true under the svg's non-uniform stretch.
+	 *  - The mount sits outside the render window whenever the room has been
+	 *    painted away from it. Rather than vanish (the walked quad's answer,
+	 *    which is right for a shape but wrong for a landmark) it clamps to the
+	 *    boundary and becomes an arrow pointing off-grid toward its real
+	 *    position — "the sensor is that way" being the useful half.
+	 */
+	private _renderSensor(
+		minCol: number,
+		minRow: number,
+		visCols: number,
+		visRows: number,
+	) {
+		if (!this.showSensor) return nothing;
+		const fov = this._getSensorFov();
+		if (!fov) return nothing;
+
+		const mountCell = mapTargetToGridCell(
+			fov.sensorPos.x,
+			fov.sensorPos.y,
+			this.origin,
+		);
+		const mount = this._cellToWindowPct(
+			mountCell.col,
+			mountCell.row,
+			minCol,
+			minRow,
+			visCols,
+			visRows,
+		);
+
+		// The two cone edges at ±60° from centre, each drawn as an open ray
+		// truncated at the edge of the render window. Rays rather than a filled
+		// or closed wedge: a closed polygon clipped to the window grows edges
+		// ALONG that boundary, which read as cone edges that aren't there.
+		const HALF_ANGLE = Math.PI / 3;
+		const rays = [-HALF_ANGLE, HALF_ANGLE]
+			.map((a) => {
+				const cos = Math.cos(a);
+				const sin = Math.sin(a);
+				const dx = fov.dirX * cos - fov.dirY * sin;
+				const dy = fov.dirX * sin + fov.dirY * cos;
+				const far = this._mmToWindowPct(
+					fov.sensorPos.x + dx * this.maxRangeMm,
+					fov.sensorPos.y + dy * this.maxRangeMm,
+					minCol,
+					minRow,
+					visCols,
+					visRows,
+				);
+				return clipSegmentToWindow(mount, far);
+			})
+			.filter((seg): seg is NonNullable<typeof seg> => seg !== null);
+
+		const clampedCol = Math.max(
+			minCol,
+			Math.min(minCol + visCols, mountCell.col),
+		);
+		const clampedRow = Math.max(
+			minRow,
+			Math.min(minRow + visRows, mountCell.row),
+		);
+		const offGrid =
+			clampedCol !== mountCell.col || clampedRow !== mountCell.row;
+		const { x: clampedX, y: clampedY } = this._cellToWindowPct(
+			clampedCol,
+			clampedRow,
+			minCol,
+			minRow,
+			visCols,
+			visRows,
+		);
+		// On-grid the glyph points where the sensor looks; off-grid it points
+		// back at the sensor from the clamped boundary cell. Both angles are
+		// measured in square cell space rather than stretched percentage space.
+		const angle =
+			(Math.atan2(
+				offGrid ? mountCell.row - clampedRow : fov.dirY,
+				offGrid ? mountCell.col - clampedCol : fov.dirX,
+			) *
+				180) /
+			Math.PI;
+
+		return html`
+			<svg class="sensor-cone" viewBox="0 0 100 100" preserveAspectRatio="none">
+				${rays.map(
+					([a, b]) => svg`<line x1=${a.x} y1=${a.y} x2=${b.x} y2=${b.y} />`,
+				)}
+			</svg>
+			<div
+				class="sensor-mount ${offGrid ? "off-grid" : ""}"
+				style="left: ${clampedX}%; top: ${clampedY}%; --sensor-angle: ${angle}deg"
+				role="img"
+				aria-label=${this.localize(
+					offGrid ? "grid.sensor_off_grid" : "grid.sensor_position",
+				)}
+			></div>
+		`;
 	}
 
 	private _renderGridDimensions(

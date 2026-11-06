@@ -19,6 +19,8 @@
 		"clear": "Borrar",
 		"ok": "OK",
 		"unreachable_hint": "Las celdas rayadas están fuera del alcance actual del sensor. Aumentar la distancia máxima (Ajustes → Rangos de detección) puede acercar algunas — el campo de visión del sensor es fijo, así que algunas siempre quedarán fuera de alcance.",
+		"sensor_position": "Posición del sensor y campo de visión",
+		"sensor_off_grid": "El sensor está fuera del mapa en esta dirección",
 		"unreachable_hint_dismiss": "Descartar",
 		"out_of_cone_hatch": "Fuera del campo de visión de 120° del sensor: nunca puede detectar presencia aquí.",
 		"beyond_max_range_hatch": "Dentro del campo de visión del sensor, pero más allá de la distancia máxima configurada."

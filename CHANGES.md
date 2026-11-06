@@ -23,6 +23,20 @@ firmware downloads, see the
     that presence there won't be reported until Max distance is raised — or left
     on Auto, which follows the painted room by itself. See
     [Growing the room after calibration](https://clintongormley.github.io/everything-presence-pro-grid/user-guide/detection-zones/#growing-the-room-after-calibration).
+- **See where the sensor is.** The Detection zones grid now draws the sensor at
+    its calibrated position, with the two edges of its 120° field of view running
+    out across the room — so it is clear at a glance which parts of the room it
+    is pointed at, and which corners it can never see.
+
+### Notes
+
+- **Downgrading after calibrating on this version.** Where the room sits on the
+    grid (`room_layout.origin`) is stored with the layout, and an older release
+    doesn't read it — so on an older release the room reads up to a cell out of
+    position until you upgrade again. As long as you don't save the room layout
+    while downgraded, the stored origin survives the round trip and nothing
+    needs re-calibrating; saving a layout on an older release drops it and
+    reverts to the default anchor.
 
 ## v1.11.0 — 2026-11-27
 
