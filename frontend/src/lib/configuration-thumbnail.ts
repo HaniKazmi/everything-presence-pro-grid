@@ -11,8 +11,8 @@ import {
 	cellOverlay,
 	GRID_CELL_MM,
 	GRID_COLS,
+	type GridOrigin,
 	getRoomBounds,
-	roomStartCol,
 } from "./grid.js";
 import { getCellColor } from "./heatmap.js";
 import type { ZoneConfig } from "./zone-defaults.js";
@@ -34,9 +34,8 @@ let _thumbnailRenderSeq = 0;
 export function renderConfigurationThumbnail(
 	grid: number[],
 	zoneConfigs: (ZoneConfig | null)[],
-	roomWidth: number,
-	_roomDepth: number,
 	furniture: FurnitureItem[],
+	origin: GridOrigin,
 ): SVGTemplateResult {
 	const u8 = grid instanceof Uint8Array ? grid : new Uint8Array(grid);
 	const bounds = getRoomBounds(u8);
@@ -119,13 +118,13 @@ export function renderConfigurationThumbnail(
 		</defs>`
 			: "";
 
-	// Furniture: convert mm positions to grid-cell units relative to room bounds
-	const startCol = roomStartCol(roomWidth);
-
+	// Furniture: convert mm positions to grid-cell units relative to room
+	// bounds, against the anchor the configuration was painted with. Both axes
+	// matter — a room extended toward the sensor has a non-zero origin.row.
 	const furnitureElements: SVGTemplateResult[] = [];
 	for (const item of furniture) {
-		const fx = item.x / GRID_CELL_MM + startCol - minCol;
-		const fy = item.y / GRID_CELL_MM - minRow;
+		const fx = item.x / GRID_CELL_MM + origin.col - minCol;
+		const fy = item.y / GRID_CELL_MM + origin.row - minRow;
 		const fw = item.width / GRID_CELL_MM;
 		const fh = item.height / GRID_CELL_MM;
 		const cx = fx + fw / 2;

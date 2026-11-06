@@ -6,6 +6,7 @@ import {
 	CELL_ROOM_BIT,
 	cellSetOverlay,
 	cellSetZone,
+	defaultOrigin,
 	GRID_CELL_COUNT,
 	GRID_COLS,
 } from "../grid.js";
@@ -71,8 +72,7 @@ function makeDefaultParams(
 	return {
 		targets: [],
 		grid: makeParityGrid(),
-		roomWidth: 1200,
-		roomDepth: 1200,
+		origin: defaultOrigin(1200),
 		zoneConfigs,
 		roomType: "default",
 		roomTrigger: 5,
@@ -112,8 +112,7 @@ function makeReloParams(withEntry: boolean): ZoneEngineParams {
 	return {
 		targets: [],
 		grid: makeReloGrid(withEntry),
-		roomWidth: 6000,
-		roomDepth: 6000,
+		origin: defaultOrigin(6000),
 		zoneConfigs,
 		roomType: "default",
 		roomTrigger: 5,
@@ -2416,8 +2415,7 @@ describe("stale zone cleanup", () => {
 		const params = makeDefaultParams({
 			grid,
 			targets,
-			roomWidth: 6000,
-			roomDepth: 6000,
+			origin: defaultOrigin(6000),
 		});
 
 		// Run twice to pass gating (needs 2 consecutive ticks)

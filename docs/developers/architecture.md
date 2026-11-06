@@ -839,15 +839,23 @@ background, 1–7=named zones); bits 4–5 hold a 4-state overlay field
 `cellSetZone`, room-bounds calculation, and grid initialization from room
 dimensions. Constants: `GRID_COLS=20`, `GRID_ROWS=20`, `GRID_CELL_MM=300`.
 
-**coordinates.ts** — `mapTargetToGridCell(x, y, roomWidth, roomDepth)` maps
-room-space coordinates to fractional grid cell position (room centered
-horizontally). `rawToFovPct()` maps raw sensor coords to FOV percentages for the
-wizard. `getSmoothedValue()` provides 1-second rolling median for capture
-smoothing.
+`GridOrigin` (`{col, row}`) is the anchor for the whole cell↔mm conversion — the
+grid cell sitting at calibration-space (0, 0). It is a value the grid carries
+rather than something re-derived from `roomWidth` at each call site, so both
+axes shift together and every conversion goes through one definition.
+`cellCenterMm(col, row, origin)` is that definition; `defaultOrigin(roomWidth)`
+produces the anchor a room's own width implies (centred horizontally, front edge
+on row 0), which is what `initGridFromRoom` seeds a fresh calibration with and
+what the backend derives when it pushes a grid.
+
+**coordinates.ts** — `mapTargetToGridCell(x, y, origin)` maps room-space
+coordinates to fractional grid cell position, relative to the grid origin.
+`rawToFovPct()` maps raw sensor coords to FOV percentages for the wizard.
+`getSmoothedValue()` provides 1-second rolling median for capture smoothing.
 
 **room-geometry.ts** — `computeSensorFov(perspective)` derives sensor position
 and look-direction in room-space from the perspective transform.
-`isCellInSensorRange(col, row, fov, roomWidth, maxRangeMm)` distinguishes cells
+`isCellInSensorRange(col, row, fov, origin, maxRangeMm)` distinguishes cells
 outside the 120° FOV cone from cells beyond the configured max range —
 `<epp-grid>` darkens the former and cross-hatches the latter, and both block
 painting. `autoDetectionRange()` computes range from the furthest room cell.

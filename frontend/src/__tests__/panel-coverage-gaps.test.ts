@@ -6,6 +6,7 @@
 import { render } from "lit";
 import { describe, expect, it, vi } from "vitest";
 import type { EPPGridPanel } from "../eppgrid-panel.js";
+import { seedElementGrid, seedPanelGrid } from "./helpers/seed-grid.js";
 import "../eppgrid-panel.js";
 import "../components/epp-live-sidebar.js";
 import "../components/epp-zone-sidebar.js";
@@ -14,7 +15,7 @@ import "../components/epp-settings-view.js";
 import "../components/epp-wizard.js";
 import "../components/epp-grid.js";
 import type { EppSettingsView } from "../components/epp-settings-view.js";
-import { GRID_CELL_COUNT, initGridFromRoom } from "../lib/grid.js";
+import { GRID_CELL_COUNT } from "../lib/grid.js";
 import { ZONE_COLORS, ZONE_TYPE_DEFAULTS } from "../lib/zone-defaults.js";
 import { createZoneEngineState } from "../lib/zone-engine.js";
 
@@ -25,7 +26,7 @@ function createPanel(): EPPGridPanel {
 		connection: { subscribeMessage: vi.fn().mockResolvedValue(() => {}) },
 	};
 	const a = el as any;
-	a._grid = initGridFromRoom(3000, 4000);
+	seedPanelGrid(a);
 	a._zoneConfigs = [
 		{ type: "default", trigger: 5, renew: 3, timeout: 10, handoff_timeout: 3 },
 		null,
@@ -108,7 +109,7 @@ function createSettingsView(
 	overrides?: Partial<Record<string, unknown>>,
 ): EppSettingsView {
 	const el = document.createElement("epp-settings-view") as EppSettingsView;
-	el.grid = initGridFromRoom(3000, 4000);
+	seedElementGrid(el);
 	el.perspective = [1, 0, 0, 0, 1, 0, 0, 0];
 	el.roomWidth = 3000;
 	el.roomDepth = 4000;
@@ -419,7 +420,7 @@ describe("_renderLiveGrid target rendering branches", () => {
 
 	it("renders with grid metrics (via EppGrid)", () => {
 		const el = document.createElement("epp-grid") as any;
-		el.grid = initGridFromRoom(3000, 4000);
+		seedElementGrid(el);
 		el.roomWidth = 3000;
 		el.roomDepth = 4000;
 		el.perspective = [1, 0, 0, 0, 1, 0, 0, 0];
@@ -1087,12 +1088,12 @@ describe("stopPropagation handlers in zone sidebar", () => {
 });
 
 describe("_runLocalZoneEngine target with no grid mapping", () => {
-	it("skips target when _mapTargetToGridCell returns null", () => {
+	it("skips target whose cell is off-grid (targetCellIndex returns null)", () => {
+		// The grid origin is always a valid anchor now (see lib/grid.ts's
+		// GridOrigin), so a target can no longer fail to map via "no room" —
+		// only via resolving to a cell outside the fixed 20x20 canvas.
 		const a = createPanel() as any;
-		// roomWidth=0 causes mapTargetToGridCell to return null
-		a._roomWidth = 0;
-		a._roomDepth = 0;
-		a._targets = [{ x: 100, y: 200, signal: 100, status: "active" }];
+		a._targets = [{ x: 999999, y: 200, signal: 100, status: "active" }];
 		const result = a._runLocalZoneEngine();
 		// The unmappable target is skipped: no zone reports occupancy and no
 		// per-target previous position is recorded.

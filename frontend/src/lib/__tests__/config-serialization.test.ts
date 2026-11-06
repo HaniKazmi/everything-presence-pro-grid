@@ -7,7 +7,12 @@ import {
 	parseSettings,
 	parseZoneConfigs,
 } from "../config-serialization.js";
-import { cellIsInside, GRID_CELL_COUNT, MAX_ZONES } from "../grid.js";
+import {
+	cellIsInside,
+	defaultOrigin,
+	GRID_CELL_COUNT,
+	MAX_ZONES,
+} from "../grid.js";
 import { SETTINGS_DEFAULTS, SETTINGS_FIELD_MAP } from "../settings-defaults.js";
 import { ZONE_COLORS } from "../zone-defaults.js";
 
@@ -247,14 +252,14 @@ describe("parseGrid", () => {
 		bytes[0] = 1;
 		bytes[5] = 3;
 		const layout = { grid_bytes: bytes };
-		const grid = parseGrid(layout, 3000, 3000);
+		const { grid } = parseGrid(layout, 3000, 3000);
 		expect(grid[0]).toBe(1);
 		expect(grid[5]).toBe(3);
 		expect(grid.length).toBe(GRID_CELL_COUNT);
 	});
 
 	it("initializes from room dimensions when no grid_bytes", () => {
-		const grid = parseGrid({}, 3000, 3000);
+		const { grid } = parseGrid({}, 3000, 3000);
 		let count = 0;
 		for (let i = 0; i < GRID_CELL_COUNT; i++) {
 			if (cellIsInside(grid[i])) count++;
@@ -263,7 +268,7 @@ describe("parseGrid", () => {
 	});
 
 	it("returns empty grid when no grid_bytes and no room dimensions", () => {
-		const grid = parseGrid({}, 0, 0);
+		const { grid } = parseGrid({}, 0, 0);
 		let count = 0;
 		for (let i = 0; i < GRID_CELL_COUNT; i++) {
 			if (cellIsInside(grid[i])) count++;
@@ -272,12 +277,12 @@ describe("parseGrid", () => {
 	});
 
 	it("handles null layout", () => {
-		const grid = parseGrid(null, 0, 0);
+		const { grid } = parseGrid(null, 0, 0);
 		expect(grid.length).toBe(GRID_CELL_COUNT);
 	});
 
 	it("ignores grid_bytes that is not an array", () => {
-		const grid = parseGrid({ grid_bytes: "not-an-array" }, 3000, 3000);
+		const { grid } = parseGrid({ grid_bytes: "not-an-array" }, 3000, 3000);
 		// Should fall through to initGridFromRoom
 		let count = 0;
 		for (let i = 0; i < GRID_CELL_COUNT; i++) {
@@ -291,7 +296,7 @@ describe("parseGrid", () => {
 			// A short array used to produce a short Uint8Array, read as
 			// undefined by every grid[i] consumer downstream.
 			const short = [1, 3, 5];
-			const grid = parseGrid({ grid_bytes: short }, 3000, 3000);
+			const { grid } = parseGrid({ grid_bytes: short }, 3000, 3000);
 			expect(grid.length).toBe(GRID_CELL_COUNT);
 			expect(grid[0]).toBe(1);
 			expect(grid[1]).toBe(3);
@@ -302,14 +307,14 @@ describe("parseGrid", () => {
 
 		it("truncates a too-long grid_bytes array to GRID_CELL_COUNT", () => {
 			const long = new Array(GRID_CELL_COUNT + 50).fill(7);
-			const grid = parseGrid({ grid_bytes: long }, 3000, 3000);
+			const { grid } = parseGrid({ grid_bytes: long }, 3000, 3000);
 			expect(grid.length).toBe(GRID_CELL_COUNT);
 			expect(grid[0]).toBe(7);
 			expect(grid[GRID_CELL_COUNT - 1]).toBe(7);
 		});
 
 		it("coerces non-numeric entries to 0", () => {
-			const grid = parseGrid({ grid_bytes: ["x", null, 2] }, 3000, 3000);
+			const { grid } = parseGrid({ grid_bytes: ["x", null, 2] }, 3000, 3000);
 			expect(grid[0]).toBe(0);
 			expect(grid[1]).toBe(0);
 			expect(grid[2]).toBe(2);
@@ -792,6 +797,22 @@ describe("parseConfig", () => {
 		const result = parseConfig(null);
 		expect(result.calibration.perspective).toBeNull();
 		expect(result.furniture).toEqual([]);
+	});
+
+	it("anchors a parsed grid to the origin its room width derives", () => {
+		const config = {
+			calibration: {
+				perspective: [1, 0, 0, 0, 1, 0, 0, 0],
+				room_width: 3000,
+				room_depth: 4000,
+			},
+			room_layout: {
+				grid_bytes: new Array(GRID_CELL_COUNT).fill(0),
+				zone_slots: new Array(8).fill(null),
+			},
+		};
+		const result = parseConfig(config);
+		expect(result.origin).toEqual(defaultOrigin(3000));
 	});
 
 	it("initializes grid from room dimensions when no grid_bytes", () => {

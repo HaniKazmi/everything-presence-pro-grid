@@ -211,43 +211,80 @@ export function alignTemplateGrid(
 }
 
 /**
- * First grid column occupied by the room. The room is centered horizontally
- * in the 20-column grid; partial cells round up to a whole column. This is
- * the single source of the cell-space ↔ room-space x-offset — every
- * conversion between grid columns and room-relative mm must go through it.
+ * The grid's coordinate anchor: the calibration-space mm coordinate of grid
+ * cell (0,0)'s top-left corner is `(-origin.col * GRID_CELL_MM, -origin.row *
+ * GRID_CELL_MM)`. Equivalently, `origin.col`/`origin.row` are the grid
+ * col/row at which calibration-space (0,0) — the walked rectangle's front-left
+ * corner — falls. Always a whole number of cells: the room is painted on that
+ * grid, so nothing can anchor it between cells.
+ *
+ * This is the single source of the cell-space ↔ calibration-space offset —
+ * every conversion between grid cells and calibration-relative mm must go
+ * through a value of this shape.
  */
-export function roomStartCol(roomWidthMm: number): number {
-	const roomCols = Math.ceil(roomWidthMm / GRID_CELL_MM);
-	return Math.floor((GRID_COLS - roomCols) / 2);
+export interface GridOrigin {
+	col: number;
+	row: number;
 }
 
 /**
- * Centre of grid cell (col, row) in room-space mm. Rows are anchored at the
- * front wall (startRow = 0, where the sensor sits), so y is room-width
- * independent; x is relative to the room's left edge and can be negative
- * for columns left of the room.
+ * Placeholder anchor for a component that has not been handed a real origin
+ * yet (nothing loaded, or an uncalibrated device). Deliberately the canvas
+ * corner rather than `defaultOrigin(someWidth)`: a half-initialised component
+ * should draw somewhere obviously untrue, not somewhere plausibly wrong, and
+ * every consumer should agree on the same placeholder.
+ */
+export const ORIGIN_UNSET: GridOrigin = Object.freeze({ col: 0, row: 0 });
+
+/**
+ * The anchor a room gets from its width alone: centred horizontally, front
+ * edge on row 0 (the sensor wall). The backend derives the same placement when
+ * it pushes a grid, so the two MUST stay in sync (see `_connection.py`) or the
+ * panel draws the room a column away from where the firmware places it.
+ *
+ * The truncation and the floor of 1 column exist to match Python's
+ * `-(-int(room_width) // 300)` exactly: a width a fraction of a millimetre
+ * above a whole number of cells must not round up to an extra one.
+ */
+export function defaultOrigin(roomWidthMm: number): GridOrigin {
+	const roomCols = Math.max(
+		1,
+		Math.ceil(Math.trunc(roomWidthMm) / GRID_CELL_MM),
+	);
+	return { col: Math.floor((GRID_COLS - roomCols) / 2), row: 0 };
+}
+
+/**
+ * Centre of grid cell (col, row) in calibration-space mm, given the grid's
+ * origin. Can be negative or beyond the room for cells outside the walked
+ * rectangle — that's expected once the room extends past it.
  */
 export function cellCenterMm(
 	col: number,
 	row: number,
-	roomWidthMm: number,
+	origin: GridOrigin,
 ): { x: number; y: number } {
 	return {
-		x: (col - roomStartCol(roomWidthMm) + 0.5) * GRID_CELL_MM,
-		y: (row + 0.5) * GRID_CELL_MM,
+		x: (col - origin.col + 0.5) * GRID_CELL_MM,
+		y: (row - origin.row + 0.5) * GRID_CELL_MM,
 	};
 }
 
-/** Initialize a grid from room dimensions (mm). Room is centered horizontally. */
+/**
+ * Initialize a grid from room dimensions (mm) — centred horizontally, front
+ * edge on row 0 — and return it with the origin that anchors it. The two are
+ * a pair: a grid is meaningless without the anchor its cells were laid out
+ * against, so nothing here ever hands back one without the other.
+ */
 export function initGridFromRoom(
 	roomWidth: number,
 	roomDepth: number,
-): Uint8Array {
+): { grid: Uint8Array; origin: GridOrigin } {
 	const grid = new Uint8Array(GRID_CELL_COUNT);
 
 	const roomCols = Math.ceil(roomWidth / GRID_CELL_MM);
 	const roomRows = Math.ceil(roomDepth / GRID_CELL_MM);
-	const startCol = roomStartCol(roomWidth);
+	const startCol = Math.floor((GRID_COLS - roomCols) / 2);
 	const startRow = 0; // sensor is at front wall
 
 	for (let r = 0; r < GRID_ROWS; r++) {
@@ -265,5 +302,5 @@ export function initGridFromRoom(
 		}
 	}
 
-	return grid;
+	return { grid, origin: { col: startCol, row: startRow } };
 }

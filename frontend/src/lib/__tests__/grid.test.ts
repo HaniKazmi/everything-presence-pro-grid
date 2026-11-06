@@ -18,6 +18,7 @@ import {
 	cellSetZone,
 	cellZone,
 	computeAlignmentOffset,
+	defaultOrigin,
 	fitCellPx,
 	GRID_CELL_COUNT,
 	GRID_COLS,
@@ -27,7 +28,6 @@ import {
 	gridHasInsideRoom,
 	initGridFromRoom,
 	MAX_ZONES,
-	roomStartCol,
 } from "../grid.js";
 
 describe("cellIsInside", () => {
@@ -180,7 +180,7 @@ describe("getRawRoomBounds", () => {
 describe("initGridFromRoom", () => {
 	it("creates grid with correct number of inside cells", () => {
 		// 3000mm x 1500mm = 10 cols x 5 rows = 50 cells
-		const grid = initGridFromRoom(3000, 1500);
+		const { grid } = initGridFromRoom(3000, 1500);
 		let count = 0;
 		for (let i = 0; i < GRID_CELL_COUNT; i++) {
 			if (cellIsInside(grid[i])) count++;
@@ -188,24 +188,26 @@ describe("initGridFromRoom", () => {
 		expect(count).toBe(50);
 	});
 
-	it("centers the room horizontally", () => {
+	it("centers the room horizontally and anchors the origin to it", () => {
 		// 1800mm = 6 cols, centered in 20-col grid → starts at col 7
-		const grid = initGridFromRoom(1800, 600);
+		const { grid, origin } = initGridFromRoom(1800, 600);
 		const bounds = getRawRoomBounds(grid);
 		expect(bounds.minCol).toBe(7);
 		expect(bounds.maxCol).toBe(12);
 		expect(bounds.minRow).toBe(0);
 		expect(bounds.maxRow).toBe(1);
+		expect(origin).toEqual({ col: 7, row: 0 });
 	});
 
 	it("starts room at row 0 (sensor at front wall)", () => {
-		const grid = initGridFromRoom(6000, 6000);
+		const { grid, origin } = initGridFromRoom(6000, 6000);
 		const bounds = getRawRoomBounds(grid);
 		expect(bounds.minRow).toBe(0);
+		expect(origin.row).toBe(0);
 	});
 
 	it("returns all-outside grid for zero dimensions", () => {
-		const grid = initGridFromRoom(0, 0);
+		const { grid } = initGridFromRoom(0, 0);
 		let count = 0;
 		for (let i = 0; i < GRID_CELL_COUNT; i++) {
 			if (cellIsInside(grid[i])) count++;
@@ -214,7 +216,7 @@ describe("initGridFromRoom", () => {
 	});
 
 	it("has correct grid size", () => {
-		const grid = initGridFromRoom(3000, 3000);
+		const { grid } = initGridFromRoom(3000, 3000);
 		expect(grid.length).toBe(GRID_CELL_COUNT);
 	});
 });
@@ -608,37 +610,47 @@ describe("alignTemplateGrid", () => {
 	});
 });
 
-describe("roomStartCol", () => {
-	it("centres a 3000mm room (10 cols) at startCol 5", () => {
-		// roomCols = ceil(3000/300) = 10; startCol = floor((20-10)/2) = 5
-		expect(roomStartCol(3000)).toBe(5);
+describe("defaultOrigin", () => {
+	it("centres a 3000mm room (10 cols) at col 5, row 0", () => {
+		// roomCols = ceil(3000/300) = 10; col = floor((20-10)/2) = 5
+		expect(defaultOrigin(3000)).toEqual({ col: 5, row: 0 });
 	});
 
 	it("rounds partial cells up before centring", () => {
-		// 3100mm → ceil(3100/300) = 11 cols; startCol = floor((20-11)/2) = 4
-		expect(roomStartCol(3100)).toBe(4);
+		// 3100mm → ceil(3100/300) = 11 cols; col = floor((20-11)/2) = 4
+		expect(defaultOrigin(3100)).toEqual({ col: 4, row: 0 });
 	});
 
-	it("returns 0 for a room spanning the full grid width", () => {
-		expect(roomStartCol(GRID_COLS * 300)).toBe(0);
+	it("returns col 0 for a room spanning the full grid width", () => {
+		expect(defaultOrigin(GRID_COLS * 300)).toEqual({ col: 0, row: 0 });
 	});
 });
 
 describe("cellCenterMm", () => {
 	it("maps the first room column's centre to x=150mm", () => {
-		// startCol = 5 for a 3000mm room; col 5 centre = (5-5+0.5)*300 = 150
-		const { x, y } = cellCenterMm(5, 0, 3000);
+		// origin.col = 5 for a 3000mm room; col 5 centre = (5-5+0.5)*300 = 150
+		const origin = defaultOrigin(3000);
+		const { x, y } = cellCenterMm(5, 0, origin);
 		expect(x).toBe(150);
 		expect(y).toBe(150);
 	});
 
-	it("maps row independent of room width (sensor at front wall)", () => {
-		expect(cellCenterMm(10, 3, 3000).y).toBe(3.5 * 300);
-		expect(cellCenterMm(10, 3, 5500).y).toBe(3.5 * 300);
+	it("maps row independent of room width when origin.row is 0", () => {
+		expect(cellCenterMm(10, 3, defaultOrigin(3000)).y).toBe(3.5 * 300);
+		expect(cellCenterMm(10, 3, defaultOrigin(5500)).y).toBe(3.5 * 300);
 	});
 
 	it("yields negative x for columns left of the room", () => {
-		expect(cellCenterMm(4, 0, 3000).x).toBe(-150);
+		expect(cellCenterMm(4, 0, defaultOrigin(3000)).x).toBe(-150);
+	});
+
+	it("offsets y by a non-zero origin.row", () => {
+		// row 3 centre with origin.row=1: (3-1+0.5)*300 = 750
+		expect(cellCenterMm(0, 3, { col: 0, row: 1 }).y).toBe(750);
+	});
+
+	it("offsets x by a non-zero origin.col", () => {
+		expect(cellCenterMm(3, 0, { col: 5, row: 0 }).x).toBe(-450);
 	});
 });
 

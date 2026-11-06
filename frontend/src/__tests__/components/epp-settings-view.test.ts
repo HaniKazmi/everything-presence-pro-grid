@@ -20,7 +20,9 @@ function createView(
 	overrides?: Partial<Record<string, unknown>>,
 ): EppSettingsView {
 	const el = document.createElement("epp-settings-view") as EppSettingsView;
-	el.grid = initGridFromRoom(3000, 4000);
+	const initial = initGridFromRoom(3000, 4000);
+	el.grid = initial.grid;
+	el.origin = initial.origin;
 	el.perspective = [1, 0, 0, 0, 1, 0, 0, 0];
 	el.roomWidth = 3000;
 	el.roomDepth = 4000;

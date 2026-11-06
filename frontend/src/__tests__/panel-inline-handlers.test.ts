@@ -490,7 +490,9 @@ describe("_applyLayout zone/furniture serialization", () => {
 			handoff_timeout: 5,
 		};
 		// Set up a proper room grid and paint a cell with zone 1 so it doesn't get pruned
-		a._grid = initGridFromRoom(3000, 4000);
+		const initial = initGridFromRoom(3000, 4000);
+		a._grid = initial.grid;
+		a._origin = initial.origin;
 		a._grid[5 * GRID_COLS + 5] = 0x03; // CELL_ROOM_BIT | (1 << CELL_ZONE_SHIFT)
 		a._furniture = [
 			{
@@ -543,6 +545,10 @@ describe("_applyLayout removes furniture outside grid", () => {
 		a._grid[10] = CELL_ROOM_BIT;
 		a._grid[9 + GRID_COLS] = CELL_ROOM_BIT;
 		a._grid[10 + GRID_COLS] = CELL_ROOM_BIT;
+		// Anchor calibration-space (0,0) at the room's own top-left cell, so the
+		// "inside" item below really does sit inside it. Room extent is a
+		// function of the origin, not of _roomWidth.
+		a._origin = { col: 9, row: 0 };
 		a._roomWidth = 600; // 2 cells
 		a._roomDepth = 600;
 		a._furniture = [

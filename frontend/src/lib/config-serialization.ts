@@ -10,7 +10,9 @@ import {
 	TEXT_MAX_LEN,
 } from "./furniture.js";
 import {
+	defaultOrigin,
 	GRID_CELL_COUNT,
+	type GridOrigin,
 	initGridFromRoom,
 	MAX_ZONES,
 	NUM_ZONE_SLOTS,
@@ -124,6 +126,7 @@ export interface ParsedConfig {
 	calibration: ParsedCalibration;
 	furniture: FurnitureItem[];
 	grid: Uint8Array;
+	origin: GridOrigin;
 	zone0: Zone0Config;
 	zoneConfigs: (ZoneConfig | null)[];
 	settings: ParsedSettings;
@@ -225,18 +228,19 @@ export function parseFurniture(rawFurniture: unknown): FurnitureItem[] {
 }
 
 /**
- * Parse the grid from layout data, or initialize from room dimensions.
+ * Parse the grid (and its origin) from layout data, or initialize from room
+ * dimensions.
  *
  * @param layout Raw layout object
  * @param roomWidth Room width in mm
  * @param roomDepth Room depth in mm
- * @returns The grid Uint8Array
+ * @returns The grid Uint8Array plus the origin it's anchored to
  */
 export function parseGrid(
 	layout: any,
 	roomWidth: number,
 	roomDepth: number,
-): Uint8Array {
+): { grid: Uint8Array; origin: GridOrigin } {
 	if (layout?.grid_bytes && Array.isArray(layout.grid_bytes)) {
 		// Normalize wrong-length blobs into a fresh full-size grid (copy +
 		// zero-pad / truncate, mirroring the firmware's load_from_bytes).
@@ -254,12 +258,15 @@ export function parseGrid(
 			// Uint8Array assignment coerces non-numeric entries to 0.
 			grid[i] = src[i] as number;
 		}
-		return grid;
+		return { grid, origin: defaultOrigin(roomWidth) };
 	}
 	if (roomWidth > 0 && roomDepth > 0) {
 		return initGridFromRoom(roomWidth, roomDepth);
 	}
-	return new Uint8Array(GRID_CELL_COUNT);
+	return {
+		grid: new Uint8Array(GRID_CELL_COUNT),
+		origin: defaultOrigin(roomWidth),
+	};
 }
 
 /**
@@ -380,13 +387,18 @@ export function parseConfig(config: any): ParsedConfig {
 	const layout = config?.room_layout || {};
 
 	const furniture = parseFurniture(layout.furniture);
-	const grid = parseGrid(layout, calibration.roomWidth, calibration.roomDepth);
+	const { grid, origin } = parseGrid(
+		layout,
+		calibration.roomWidth,
+		calibration.roomDepth,
+	);
 	const { zone0, zones: zoneConfigs } = parseZoneConfigs(layout);
 
 	return {
 		calibration,
 		furniture,
 		grid,
+		origin,
 		zone0,
 		zoneConfigs,
 		settings: parseSettings(

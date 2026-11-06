@@ -28,11 +28,11 @@ mismatch, empty scenario set).
 ### `grid`
 
 The grid is 20×20 cells of 300×300 mm. Cells are addressed as `[col, row]`
-pairs. In the C++ harness the grid origin is `(0, 0)`, so a target at
-`(x, y)` mm lands in cell `(floor(x/300), floor(y/300))`. The TS harness
-derives `roomWidth`/`roomDepth` from `room_cells` and shifts fixture `x` by
-`startCol * 300` so both engines resolve identical cells (it asserts the room
-columns match the TS engine's centred-room placement and fails loudly if not).
+pairs. Both harnesses read the fixture in the same frame: grid origin
+`(0, 0)`, so a target at `(x, y)` mm lands in cell
+`(floor(x/300), floor(y/300))`. The C++ harness constructs its `Grid` with that
+origin and the TS harness passes the matching `GridOrigin`, so fixture
+coordinates need no translation on either side.
 
 | key | value |
 | --- | --- |

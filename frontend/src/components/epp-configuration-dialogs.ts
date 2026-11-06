@@ -2,6 +2,7 @@ import { css, html, LitElement, nothing } from "lit";
 import { property } from "lit/decorators.js";
 import { renderConfigurationThumbnail } from "../lib/configuration-thumbnail.js";
 import type { FurnitureItem } from "../lib/furniture.js";
+import { defaultOrigin, type GridOrigin } from "../lib/grid.js";
 import { getGridRoomMetrics, type SensorFov } from "../lib/room-geometry.js";
 import type { Zone0Config, ZoneConfig } from "../lib/zone-defaults.js";
 import { defaultLocalize, type LocalizeFn } from "../localize.js";
@@ -24,6 +25,9 @@ export interface ConfigurationEntry {
 	zones: (Zone0Config | ZoneConfig | null)[];
 	roomWidth: number;
 	roomDepth: number;
+	// The anchor the grid was painted against, resolved at the fetch boundary
+	// (see GridStateController.fetchConfigurations).
+	origin: GridOrigin;
 	furniture?: FurnitureItem[];
 	settings?: Record<string, unknown>;
 }
@@ -97,7 +101,7 @@ export class EppConfigurationDialogs extends LitElement {
 		}
 		const metrics = getGridRoomMetrics(
 			new Uint8Array(t.grid),
-			t.roomWidth,
+			defaultOrigin(t.roomWidth),
 			perspective,
 			this.sensorFov,
 			maxRangeMm,
@@ -212,9 +216,8 @@ export class EppConfigurationDialogs extends LitElement {
 												// colouring, indexed by zoneId-1), so strip slot 0.
 												(t.zones?.slice(1) as (ZoneConfig | null)[]) ??
 													new Array(7).fill(null),
-												t.roomWidth,
-												t.roomDepth,
 												t.furniture ?? [],
+												t.origin,
 											)}
                     </div>
                     <div class="configuration-card-info">

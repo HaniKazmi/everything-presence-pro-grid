@@ -10,14 +10,14 @@ import {
 	CELL_OVERLAY_ENTRY,
 	CELL_ROOM_BIT,
 	cellSetOverlay,
+	defaultOrigin,
 	GRID_CELL_COUNT,
 	GRID_COLS,
 } from "../../lib/grid.js";
 import { OverlayTracker } from "../../lib/overlay-tracker.js";
 
-// Full-width room → roomStartCol(6000) === 0, so col = x/300, row = y/300.
-const ROOM_WIDTH = 6000;
-const ROOM_DEPTH = 6000;
+// Full-width room → defaultOrigin(6000).col === 0, so col = x/300, row = y/300.
+const ORIGIN = defaultOrigin(6000);
 
 /** Build a grid: every cell a room cell; mark the listed cells entry-overlay. */
 function makeGrid(entryCells: [number, number][]): Uint8Array {
@@ -46,56 +46,56 @@ function inactive() {
 describe("OverlayTracker", () => {
 	it("sets the flag when an active frame lands on an entry cell", () => {
 		const tr = new OverlayTracker();
-		tr.update(active(ENTRY_XY.x, ENTRY_XY.y), grid, ROOM_WIDTH, ROOM_DEPTH);
+		tr.update(active(ENTRY_XY.x, ENTRY_XY.y), grid, ORIGIN);
 		expect(tr.onOverlay[0]).toBe(true);
 	});
 
 	it("clears the flag on a non-entry room cell", () => {
 		const tr = new OverlayTracker();
-		tr.update(active(ENTRY_XY.x, ENTRY_XY.y), grid, ROOM_WIDTH, ROOM_DEPTH);
+		tr.update(active(ENTRY_XY.x, ENTRY_XY.y), grid, ORIGIN);
 		expect(tr.onOverlay[0]).toBe(true);
 		// Same target moves to a plain room cell (prevActive stays true).
-		tr.update(active(ROOM_XY.x, ROOM_XY.y), grid, ROOM_WIDTH, ROOM_DEPTH);
+		tr.update(active(ROOM_XY.x, ROOM_XY.y), grid, ORIGIN);
 		expect(tr.onOverlay[0]).toBe(false);
 	});
 
 	it("latches the flag while the target is outside the room", () => {
 		const tr = new OverlayTracker();
-		tr.update(active(ENTRY_XY.x, ENTRY_XY.y), grid, ROOM_WIDTH, ROOM_DEPTH);
+		tr.update(active(ENTRY_XY.x, ENTRY_XY.y), grid, ORIGIN);
 		expect(tr.onOverlay[0]).toBe(true);
 		// Out-of-grid position (col >= GRID_COLS) while still active → latched.
-		tr.update(active(60000, 450), grid, ROOM_WIDTH, ROOM_DEPTH);
+		tr.update(active(60000, 450), grid, ORIGIN);
 		expect(tr.onOverlay[0]).toBe(true);
 	});
 
 	it("latches the flag while the target is inactive", () => {
 		const tr = new OverlayTracker();
-		tr.update(active(ENTRY_XY.x, ENTRY_XY.y), grid, ROOM_WIDTH, ROOM_DEPTH);
+		tr.update(active(ENTRY_XY.x, ENTRY_XY.y), grid, ORIGIN);
 		expect(tr.onOverlay[0]).toBe(true);
-		tr.update(inactive(), grid, ROOM_WIDTH, ROOM_DEPTH);
+		tr.update(inactive(), grid, ORIGIN);
 		expect(tr.onOverlay[0]).toBe(true);
 	});
 
 	it("resets the flag on slot reuse (inactive→active transition)", () => {
 		const tr = new OverlayTracker();
 		// Target A touches the entry cell, then goes inactive (flag latched).
-		tr.update(active(ENTRY_XY.x, ENTRY_XY.y), grid, ROOM_WIDTH, ROOM_DEPTH);
-		tr.update(inactive(), grid, ROOM_WIDTH, ROOM_DEPTH);
+		tr.update(active(ENTRY_XY.x, ENTRY_XY.y), grid, ORIGIN);
+		tr.update(inactive(), grid, ORIGIN);
 		expect(tr.onOverlay[0]).toBe(true);
 		// Slot reused by a brand-new target B that appears mid-room (plain cell).
 		// inactive→active must reset the stale flag, then the room cell clears it.
-		tr.update(active(ROOM_XY.x, ROOM_XY.y), grid, ROOM_WIDTH, ROOM_DEPTH);
+		tr.update(active(ROOM_XY.x, ROOM_XY.y), grid, ORIGIN);
 		expect(tr.onOverlay[0]).toBe(false);
 	});
 
 	it("slot reuse resets before an out-of-room frame can leak the old flag", () => {
 		const tr = new OverlayTracker();
-		tr.update(active(ENTRY_XY.x, ENTRY_XY.y), grid, ROOM_WIDTH, ROOM_DEPTH);
-		tr.update(inactive(), grid, ROOM_WIDTH, ROOM_DEPTH);
+		tr.update(active(ENTRY_XY.x, ENTRY_XY.y), grid, ORIGIN);
+		tr.update(inactive(), grid, ORIGIN);
 		expect(tr.onOverlay[0]).toBe(true);
 		// New target appears already out-of-room: the reset fires on the
 		// transition, so the flag is false even though no room cell clears it.
-		tr.update(active(60000, 450), grid, ROOM_WIDTH, ROOM_DEPTH);
+		tr.update(active(60000, 450), grid, ORIGIN);
 		expect(tr.onOverlay[0]).toBe(false);
 	});
 
@@ -107,8 +107,7 @@ describe("OverlayTracker", () => {
 				{ active: true, x: ROOM_XY.x, y: ROOM_XY.y },
 			],
 			grid,
-			ROOM_WIDTH,
-			ROOM_DEPTH,
+			ORIGIN,
 		);
 		expect(tr.onOverlay[0]).toBe(true);
 		expect(tr.onOverlay[1]).toBe(false);
@@ -116,13 +115,13 @@ describe("OverlayTracker", () => {
 
 	it("reset() clears all per-slot state", () => {
 		const tr = new OverlayTracker();
-		tr.update(active(ENTRY_XY.x, ENTRY_XY.y), grid, ROOM_WIDTH, ROOM_DEPTH);
+		tr.update(active(ENTRY_XY.x, ENTRY_XY.y), grid, ORIGIN);
 		expect(tr.onOverlay[0]).toBe(true);
 		tr.reset();
 		expect(tr.onOverlay[0]).toBe(false);
 		// After reset, the next active frame is treated as a brand-new target
 		// (prevActive was cleared) — so an out-of-room appearance stays false.
-		tr.update(active(60000, 450), grid, ROOM_WIDTH, ROOM_DEPTH);
+		tr.update(active(60000, 450), grid, ORIGIN);
 		expect(tr.onOverlay[0]).toBe(false);
 	});
 });

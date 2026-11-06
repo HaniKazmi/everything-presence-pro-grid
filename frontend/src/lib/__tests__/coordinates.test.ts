@@ -7,6 +7,7 @@ import {
 	type SmoothBufferEntry,
 	targetCellIndex,
 } from "../coordinates.js";
+import type { GridOrigin } from "../grid.js";
 
 describe("mapTargetToPercent", () => {
 	it("maps center of room to 50%/50%", () => {
@@ -49,37 +50,35 @@ describe("mapTargetToPercent", () => {
 
 describe("mapTargetToGridCell", () => {
 	it("maps center of room to approximately center of grid", () => {
-		// Room: 3000mm wide = 10 cols, centered: startCol = 5
+		// Room: 3000mm wide = 10 cols, centered: origin.col = 5
 		// Center: x=1500 → col = 5 + 1500/300 = 10
 		// y=1500 → row = 1500/300 = 5
-		const result = mapTargetToGridCell(1500, 1500, 3000, 3000);
+		const origin: GridOrigin = { col: 5, row: 0 };
+		const result = mapTargetToGridCell(1500, 1500, origin);
 		expect(result).not.toBeNull();
 		expect(result?.col).toBeCloseTo(10, 6);
 		expect(result?.row).toBeCloseTo(5, 6);
 	});
 
-	it("returns null when room width is zero", () => {
-		expect(mapTargetToGridCell(100, 100, 0, 1000)).toBeNull();
+	it("returns null when there's no origin (uncalibrated)", () => {
+		expect(mapTargetToGridCell(100, 100, null)).toBeNull();
 	});
 
-	it("returns null when room depth is zero", () => {
-		expect(mapTargetToGridCell(100, 100, 1000, 0)).toBeNull();
-	});
-
-	it("returns null when both dimensions are zero", () => {
-		expect(mapTargetToGridCell(100, 100, 0, 0)).toBeNull();
-	});
-
-	it("returns null for negative dimensions", () => {
-		expect(mapTargetToGridCell(100, 100, -1000, -1000)).toBeNull();
-	});
-
-	it("maps origin of room to startCol, row 0", () => {
-		// Room: 6000mm = 20 cols, startCol = 0
-		const result = mapTargetToGridCell(0, 0, 6000, 6000);
+	it("maps calibration-space (0,0) to (origin.col, origin.row)", () => {
+		// Room: 6000mm = 20 cols, origin.col = 0
+		const origin: GridOrigin = { col: 0, row: 0 };
+		const result = mapTargetToGridCell(0, 0, origin);
 		expect(result).not.toBeNull();
 		expect(result?.col).toBeCloseTo(0, 6);
 		expect(result?.row).toBeCloseTo(0, 6);
+	});
+
+	it("offsets by a non-zero origin.row (extended toward the sensor)", () => {
+		const origin: GridOrigin = { col: 5, row: 2 };
+		const result = mapTargetToGridCell(0, -300, origin);
+		expect(result).not.toBeNull();
+		expect(result?.col).toBeCloseTo(5, 6);
+		expect(result?.row).toBeCloseTo(1, 6);
 	});
 });
 

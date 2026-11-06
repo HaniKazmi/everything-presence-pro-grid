@@ -2,6 +2,7 @@ import { css, html, LitElement, nothing } from "lit";
 import { property } from "lit/decorators.js";
 import { live } from "lit/directives/live.js";
 import { STATIC_ON_DELAY_MAX } from "../lib/config-serialization.js";
+import { type GridOrigin, ORIGIN_UNSET } from "../lib/grid.js";
 import {
 	autoDetectionRange,
 	getGridRoomMetrics,
@@ -238,8 +239,16 @@ export class EppSettingsView extends LitElement {
 	@property({ attribute: false }) openAccordions: Set<string> = new Set();
 
 	@property({ attribute: false }) perspective: number[] | null = null;
+	/**
+	 * Calibration-validity flags for `autoDetectionRange`, NOT coordinates —
+	 * the range itself is measured from `grid` + `origin`. `epp-grid` dropped
+	 * its equivalents when the origin became the anchor; these two stay
+	 * because zero here means "never calibrated", which is the one question
+	 * the grid alone cannot answer.
+	 */
 	@property({ type: Number }) roomWidth = 0;
 	@property({ type: Number }) roomDepth = 0;
+	@property({ attribute: false }) origin: GridOrigin = ORIGIN_UNSET;
 	@property({ attribute: false }) grid: Uint8Array = new Uint8Array(0);
 
 	@property({ type: Boolean }) saving = false;
@@ -467,6 +476,7 @@ export class EppSettingsView extends LitElement {
 		perspective: number[] | null;
 		roomWidth: number;
 		roomDepth: number;
+		origin: GridOrigin;
 		autoRange: number;
 		metrics: ReturnType<typeof getGridRoomMetrics>;
 	} | null = null;
@@ -478,7 +488,8 @@ export class EppSettingsView extends LitElement {
 			c.grid === this.grid &&
 			c.perspective === this.perspective &&
 			c.roomWidth === this.roomWidth &&
-			c.roomDepth === this.roomDepth
+			c.roomDepth === this.roomDepth &&
+			c.origin === this.origin
 		) {
 			return c;
 		}
@@ -487,13 +498,15 @@ export class EppSettingsView extends LitElement {
 			perspective: this.perspective,
 			roomWidth: this.roomWidth,
 			roomDepth: this.roomDepth,
+			origin: this.origin,
 			autoRange: autoDetectionRange(
 				this.roomWidth,
 				this.roomDepth,
 				this.perspective,
 				this.grid,
+				this.origin,
 			),
-			metrics: getGridRoomMetrics(this.grid, this.roomWidth, this.perspective),
+			metrics: getGridRoomMetrics(this.grid, this.origin, this.perspective),
 		};
 		return this._geomCache;
 	}

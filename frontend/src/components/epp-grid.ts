@@ -20,8 +20,10 @@ import {
 	GRID_CELL_COUNT,
 	GRID_COLS,
 	GRID_ROWS,
+	type GridOrigin,
 	getRawRoomBounds,
 	MAX_RANGE,
+	ORIGIN_UNSET,
 } from "../lib/grid.js";
 import {
 	CELL_BG_BEYOND_MAX_RANGE,
@@ -59,8 +61,8 @@ export class EppGrid extends LitElement {
 	@property({ attribute: false }) grid: Uint8Array = new Uint8Array(0);
 	@property({ attribute: false }) zoneConfigs: (ZoneConfig | null)[] = [];
 	@property({ attribute: false }) targets: Target[] = [];
-	@property({ type: Number }) roomWidth = 0;
-	@property({ type: Number }) roomDepth = 0;
+	/** Grid-cell anchor: where calibration-space (0,0) falls on the canvas. */
+	@property({ attribute: false }) origin: GridOrigin = ORIGIN_UNSET;
 	@property({ attribute: false }) perspective: number[] | null = null;
 	@property({ attribute: false }) furniture: FurnitureItem[] = [];
 	@property({ attribute: false }) selectedFurnitureId: string | null = null;
@@ -244,8 +246,7 @@ export class EppGrid extends LitElement {
 			changed.has("grid") ||
 			changed.has("zoneConfigs") ||
 			changed.has("roomColor") ||
-			changed.has("roomWidth") ||
-			changed.has("roomDepth") ||
+			changed.has("origin") ||
 			changed.has("plain") ||
 			changed.has("perspective") ||
 			changed.has("maxRangeMm") ||
@@ -255,8 +256,7 @@ export class EppGrid extends LitElement {
 		if (!affects && this._furnitureTones !== undefined) return;
 		this._furnitureTones = computeFurnitureTones(
 			this.furniture,
-			this.roomWidth,
-			this.roomDepth,
+			this.origin,
 			(idx) => this._readCellRgb(idx),
 		);
 		// Setting `_furnitureTones` here (inside `updated()`, after the cells
@@ -568,8 +568,7 @@ export class EppGrid extends LitElement {
 		if (
 			!changedProperties.has("targets") &&
 			!changedProperties.has("dismissedTargets") &&
-			!changedProperties.has("roomWidth") &&
-			!changedProperties.has("roomDepth")
+			!changedProperties.has("origin")
 		) {
 			return;
 		}
@@ -577,7 +576,7 @@ export class EppGrid extends LitElement {
 		for (const [i, dismissedIdx] of this.dismissedTargets) {
 			const t = this.targets[i];
 			if (!t || t.status === "inactive" || t.x == null || t.y == null) continue;
-			const pos = mapTargetToGridCell(t.x, t.y, this.roomWidth, this.roomDepth);
+			const pos = mapTargetToGridCell(t.x, t.y, this.origin);
 			if (!pos) continue;
 			// Bounds-checked: an off-grid target (idx === null) has by definition
 			// moved off its dismissed cell. The raw row*GRID_COLS+col aliased
@@ -708,7 +707,7 @@ export class EppGrid extends LitElement {
 		grid: Uint8Array;
 		fov: SensorFov | null;
 		perspective: number[] | null;
-		roomWidth: number;
+		origin: GridOrigin;
 		maxRangeMm: number;
 		showDimensions: boolean;
 		status: CellRangeStatus[];
@@ -732,7 +731,7 @@ export class EppGrid extends LitElement {
 			// perspective participates beyond fov: getGridRoomMetrics falls back
 			// to it directly when the fov is degenerate (computeSensorFov → null).
 			c.perspective === this.perspective &&
-			c.roomWidth === this.roomWidth &&
+			c.origin === this.origin &&
 			c.maxRangeMm === this.maxRangeMm &&
 			c.showDimensions === this.showDimensions
 		) {
@@ -745,7 +744,7 @@ export class EppGrid extends LitElement {
 					col,
 					r,
 					fov,
-					this.roomWidth,
+					this.origin,
 					this.maxRangeMm,
 				);
 			}
@@ -754,14 +753,14 @@ export class EppGrid extends LitElement {
 			grid: this.grid,
 			fov,
 			perspective: this.perspective,
-			roomWidth: this.roomWidth,
+			origin: this.origin,
 			maxRangeMm: this.maxRangeMm,
 			showDimensions: this.showDimensions,
 			status,
 			bounds: getVisibleRoomBounds(
 				this.grid,
 				fov,
-				this.roomWidth,
+				this.origin,
 				this.maxRangeMm,
 			),
 			// The room's physical bounding rectangle (unpadded). fadeUncovered
@@ -773,7 +772,7 @@ export class EppGrid extends LitElement {
 			metrics: this.showDimensions
 				? getGridRoomMetrics(
 						this.grid,
-						this.roomWidth,
+						this.origin,
 						this.perspective,
 						fov,
 						this.maxRangeMm,
@@ -987,6 +986,32 @@ export class EppGrid extends LitElement {
 		`;
 	}
 
+	private _cellToWindowPct(
+		col: number,
+		row: number,
+		minCol: number,
+		minRow: number,
+		visCols: number,
+		visRows: number,
+	): { x: number; y: number } {
+		return {
+			x: ((col - minCol) / visCols) * 100,
+			y: ((row - minRow) / visRows) * 100,
+		};
+	}
+
+	private _mmToWindowPct(
+		xMm: number,
+		yMm: number,
+		minCol: number,
+		minRow: number,
+		visCols: number,
+		visRows: number,
+	): { x: number; y: number } {
+		const { col, row } = mapTargetToGridCell(xMm, yMm, this.origin);
+		return this._cellToWindowPct(col, row, minCol, minRow, visCols, visRows);
+	}
+
 	private _renderTargetDot(
 		t: Target,
 		i: number,
@@ -1006,28 +1031,29 @@ export class EppGrid extends LitElement {
 			p.row <= maxRow;
 		let pos =
 			t.x != null && t.y != null
-				? mapTargetToGridCell(t.x, t.y, this.roomWidth, this.roomDepth)
+				? mapTargetToGridCell(t.x, t.y, this.origin)
 				: null;
 		if (t.status === "pending" && !inBounds(pos) && this.targetPrevXY[i]) {
 			pos = mapTargetToGridCell(
 				this.targetPrevXY[i].x,
 				this.targetPrevXY[i].y,
-				this.roomWidth,
-				this.roomDepth,
+				this.origin,
 			);
 		}
 		// Off-grid positions never render — neither an active target nor a
 		// pending target whose prevXY fallback is also off-grid may show up
 		// pinned to the clamped edge.
 		if (pos === null || !inBounds(pos)) return nothing;
-		const xPct = Math.max(
-			0,
-			Math.min(100, ((pos.col - minCol) / visCols) * 100),
+		const rawPct = this._cellToWindowPct(
+			pos.col,
+			pos.row,
+			minCol,
+			minRow,
+			visCols,
+			visRows,
 		);
-		const yPct = Math.max(
-			0,
-			Math.min(100, ((pos.row - minRow) / visRows) * 100),
-		);
+		const xPct = Math.max(0, Math.min(100, rawPct.x));
+		const yPct = Math.max(0, Math.min(100, rawPct.y));
 		// Bounds-checked cell index (null when off-grid) shared by the
 		// dismissed + overlay checks.
 		const cellIdx = targetCellIndex(pos);
@@ -1150,10 +1176,14 @@ export class EppGrid extends LitElement {
 		for (let i = 0; i < heat.length; i++) {
 			const v = heat[i];
 			if (!v) continue;
-			const col = (i % GRID_COLS) + 0.5;
-			const row = Math.floor(i / GRID_COLS) + 0.5;
-			const xPct = ((col - minCol) / visCols) * 100;
-			const yPct = ((row - minRow) / visRows) * 100;
+			const { x: xPct, y: yPct } = this._cellToWindowPct(
+				(i % GRID_COLS) + 0.5,
+				Math.floor(i / GRID_COLS) + 0.5,
+				minCol,
+				minRow,
+				visCols,
+				visRows,
+			);
 			if (xPct < 0 || xPct > 100 || yPct < 0 || yPct > 100) continue;
 			rects.push(html`<div
 				class="heat-cell"
@@ -1187,21 +1217,17 @@ export class EppGrid extends LitElement {
 		visRows: number,
 	) {
 		if (pts.length < 2) return null;
-		const coords = pts
-			.map((p) => {
-				const cell = mapTargetToGridCell(
-					p.x,
-					p.y,
-					this.roomWidth,
-					this.roomDepth,
-				);
-				if (!cell) return null;
-				const xPct = ((cell.col - minCol) / visCols) * 100;
-				const yPct = ((cell.row - minRow) / visRows) * 100;
-				return `${xPct},${yPct}`;
-			})
-			.filter((c): c is string => c !== null);
-		if (coords.length < 2) return null;
+		const coords = pts.map((p) => {
+			const { x, y } = this._mmToWindowPct(
+				p.x,
+				p.y,
+				minCol,
+				minRow,
+				visCols,
+				visRows,
+			);
+			return `${x},${y}`;
+		});
 		return svg`<polyline
 			points=${coords.join(" ")}
 			fill="none" stroke="rgba(3,169,244,0.7)" stroke-width="0.6"
@@ -1243,7 +1269,7 @@ export class EppGrid extends LitElement {
 			<epp-furniture-overlay
 				.furniture=${this.furniture}
 				.selectedFurnitureId=${this.selectedFurnitureId}
-				.roomWidth=${this.roomWidth}
+				.origin=${this.origin}
 				.cellPx=${cellPx}
 				.gapPx=${gapPx}
 				.minCol=${minCol}

@@ -5,7 +5,7 @@ import type {
 } from "../components/epp-live-sidebar.js";
 import type { PaintAction } from "../lib/cell-painting.js";
 import type { FurnitureItem } from "../lib/furniture.js";
-import type { OverlayMode } from "../lib/grid.js";
+import type { GridOrigin, OverlayMode } from "../lib/grid.js";
 import type { SidebarTab, ViewMode } from "../lib/view-hash.js";
 import type { ZoneSlots } from "../lib/zone-defaults.js";
 import type { LocalizeFn } from "../localize.js";
@@ -56,6 +56,10 @@ export interface PanelHost extends ReactiveControllerHost {
 	// Room dimensions / perspective
 	_roomWidth: number;
 	_roomDepth: number;
+	// Grid-cell anchor: where calibration-space (0,0) — the walked
+	// rectangle's front-left corner — falls on the fixed 20x20 canvas.
+	// See lib/grid.ts.
+	_origin: GridOrigin;
 	_perspective: number[] | null;
 
 	// Furniture

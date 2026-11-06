@@ -15,6 +15,7 @@ import {
 	cellOverlay,
 	cellSetOverlay,
 	cellZone,
+	defaultOrigin,
 	GRID_CELL_COUNT,
 	GRID_COLS,
 	getRoomBounds,
@@ -62,6 +63,7 @@ function mockHost(overrides: Record<string, any> = {}) {
 		_grid: new Uint8Array(GRID_CELL_COUNT),
 		_roomWidth: 3000,
 		_roomDepth: 3000,
+		_origin: defaultOrigin(3000),
 		_activeZone: null as number | null,
 		_isPainting: false,
 		_frozenBounds: null as any,
@@ -484,12 +486,14 @@ describe("GridStateController", () => {
 						zones: [{ name: "Zone 1", color: ZONE_COLORS[0], type: "default" }],
 						roomWidth: 3000,
 						roomDepth: 4000,
+						origin: defaultOrigin(3000),
 					},
 					Kitchen: {
 						grid: [CELL_ROOM_BIT],
 						zones: [],
 						roomWidth: 2000,
 						roomDepth: 2500,
+						origin: defaultOrigin(2000),
 					},
 				},
 			});
@@ -747,6 +751,7 @@ describe("GridStateController", () => {
 			],
 			roomWidth: 2400,
 			roomDepth: 3600,
+			origin: defaultOrigin(2400),
 			furniture: [
 				{
 					id: "f_x",
@@ -794,6 +799,49 @@ describe("GridStateController", () => {
 			applySpy.mockRestore();
 		});
 
+		it("anchors a configuration saved before the origin field to the derived origin", async () => {
+			// Backward compatibility: no `origin` key means the configuration was
+			// written when the anchor really was centred-on-row-0, so that is the
+			// right assumption for it — and only for it.
+			const templateGridArr = Array.from({ length: GRID_CELL_COUNT }, () => 0);
+			templateGridArr[2 * GRID_COLS + 3] = CELL_ROOM_BIT;
+
+			host._grid = new Uint8Array(GRID_CELL_COUNT); // empty ⇒ verbatim copy
+			ctrl.configurations = [
+				{
+					name: "Legacy",
+					grid: templateGridArr,
+					zones: [
+						{
+							type: "default" as const,
+							trigger: 5,
+							renew: 3,
+							timeout: 10,
+							handoff_timeout: 3,
+						},
+						null,
+						null,
+						null,
+						null,
+						null,
+						null,
+						null,
+					],
+					roomWidth: 3000,
+					roomDepth: 3000,
+					origin: defaultOrigin(3000),
+					furniture: [],
+				},
+			];
+			const applySpy = vi
+				.spyOn(ctrl, "applyLayout")
+				.mockResolvedValue(undefined);
+			await ctrl.loadConfiguration("Legacy");
+			applySpy.mockRestore();
+
+			expect(host._origin).toEqual(defaultOrigin(3000));
+		});
+
 		it("aligns template zones to current room footprint and preserves current room dims", async () => {
 			// Pre-populate a non-empty current grid: room at rows 5-6, cols 6-7.
 			host._grid = new Uint8Array(GRID_CELL_COUNT);
@@ -833,6 +881,7 @@ describe("GridStateController", () => {
 					],
 					roomWidth: 2400,
 					roomDepth: 3600,
+					origin: defaultOrigin(2400),
 					furniture: [],
 				},
 			];
@@ -1020,6 +1069,7 @@ describe("GridStateController", () => {
 					zones: [null, null, null, null, null, null, null],
 					roomWidth: 2400,
 					roomDepth: 3600,
+					origin: defaultOrigin(2400),
 				} as any,
 			];
 			await expect(ctrl.loadConfiguration("Old")).rejects.toThrow(/old format/);
@@ -1033,6 +1083,7 @@ describe("GridStateController", () => {
 					zones: [null, null, null, null, null, null, null],
 					roomWidth: 2400,
 					roomDepth: 3600,
+					origin: defaultOrigin(2400),
 				} as any,
 			];
 			host._showConfigurationRestore = true;
@@ -1050,6 +1101,7 @@ describe("GridStateController", () => {
 					zones: [null, null, null, null, null, null, null, null],
 					roomWidth: 2400,
 					roomDepth: 3600,
+					origin: defaultOrigin(2400),
 				} as any,
 			];
 			await expect(ctrl.loadConfiguration("NullZ0")).rejects.toThrow(
@@ -1065,6 +1117,7 @@ describe("GridStateController", () => {
 					zones: [{ trigger: 5 }, null, null, null, null, null, null, null],
 					roomWidth: 2400,
 					roomDepth: 3600,
+					origin: defaultOrigin(2400),
 				} as any,
 			];
 			await expect(ctrl.loadConfiguration("BadZ0NoType")).rejects.toThrow(
@@ -1080,6 +1133,7 @@ describe("GridStateController", () => {
 					zones: [{ type: 42 }, null, null, null, null, null, null, null],
 					roomWidth: 2400,
 					roomDepth: 3600,
+					origin: defaultOrigin(2400),
 				} as any,
 			];
 			await expect(ctrl.loadConfiguration("BadZ0TypeNum")).rejects.toThrow(
@@ -1104,6 +1158,7 @@ describe("GridStateController", () => {
 					],
 					roomWidth: 2400,
 					roomDepth: 3600,
+					origin: defaultOrigin(2400),
 				} as any,
 			];
 			await expect(ctrl.loadConfiguration("BadNamedNoName")).rejects.toThrow(
@@ -1128,6 +1183,7 @@ describe("GridStateController", () => {
 					],
 					roomWidth: 2400,
 					roomDepth: 3600,
+					origin: defaultOrigin(2400),
 				} as any,
 			];
 			await expect(ctrl.loadConfiguration("BadNamedColor")).rejects.toThrow(
@@ -1175,6 +1231,7 @@ describe("GridStateController", () => {
 					],
 					roomWidth: 3000,
 					roomDepth: 3000,
+					origin: defaultOrigin(3000),
 					furniture: [
 						{
 							id: "f1",
@@ -1214,6 +1271,11 @@ describe("GridStateController", () => {
 			host._grid[1 * GRID_COLS + 6] = CELL_ROOM_BIT;
 			host._roomWidth = 5000;
 			host._roomDepth = 3000;
+			// origin no longer derives from roomWidth automatically (they're
+			// independent state now — see lib/grid.ts's GridOrigin) — set it to
+			// match, exactly as loadConfiguration's own defaultOrigin(cfg.roomWidth)
+			// fallback would for a device that had never painted a custom origin.
+			host._origin = defaultOrigin(5000);
 
 			// Backup: roomWidth=3000 (10 cols), inside-room cells at rows 0-1 cols 5-6 (same minCol),
 			// furniture at (1200, 0).
@@ -1245,6 +1307,7 @@ describe("GridStateController", () => {
 					],
 					roomWidth: 3000,
 					roomDepth: 3000,
+					origin: defaultOrigin(3000),
 					furniture: [
 						{
 							id: "f1",
@@ -1294,6 +1357,7 @@ describe("GridStateController", () => {
 					],
 					roomWidth: 2400,
 					roomDepth: 3600,
+					origin: defaultOrigin(2400),
 				} as any,
 			];
 			await expect(ctrl.loadConfiguration("BadNamedNonObject")).rejects.toThrow(
@@ -1731,6 +1795,7 @@ describe("GridStateController", () => {
 					zones: [],
 					roomWidth: 0,
 					roomDepth: 0,
+					origin: defaultOrigin(0),
 				},
 			];
 

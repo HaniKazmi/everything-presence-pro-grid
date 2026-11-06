@@ -40,9 +40,10 @@ import {
 	cellIsInside,
 	cellSetOverlay,
 	GRID_CELL_COUNT,
+	type GridOrigin,
 	getRoomBounds,
-	initGridFromRoom,
 	MAX_RANGE,
+	ORIGIN_UNSET,
 	type OverlayMode,
 } from "./lib/grid.js";
 import { getHelpUrl, type PanelTab } from "./lib/help-url.js";
@@ -1103,6 +1104,9 @@ export class EPPGridPanel extends LitElement {
 	@state() _perspective: number[] | null = null;
 	@state() _roomWidth = 0; // mm
 	@state() _roomDepth = 0; // mm
+	// Grid-cell anchor: where calibration-space (0,0) — the walked
+	// rectangle's front-left corner — falls on the fixed 20x20 canvas.
+	@state() _origin: GridOrigin = ORIGIN_UNSET;
 
 	// Device session + target subscriptions (delegated to _deviceCtrl)
 
@@ -1150,7 +1154,7 @@ export class EPPGridPanel extends LitElement {
 			// Paste clamps to the PHYSICAL room bounds (drag clamps to the
 			// FOV-aware visible bounds) — a paste must not silently relocate
 			// furniture that legitimately sits in an out-of-FOV corner.
-			const mm = boundsToRoomMm(this._getRoomBounds(), this._roomWidth);
+			const mm = boundsToRoomMm(this._getRoomBounds(), this._origin);
 			const offset = 300; // 1 cell offset so paste is visible
 			const newItem: FurnitureItem = {
 				...cb,
@@ -1830,6 +1834,7 @@ export class EPPGridPanel extends LitElement {
 		// Apply layout
 		this._furniture = parsed.furniture;
 		this._grid = parsed.grid;
+		this._origin = parsed.origin;
 		this._zoneConfigs = [
 			parsed.zone0,
 			...parsed.zoneConfigs,
@@ -1999,7 +2004,7 @@ export class EPPGridPanel extends LitElement {
 		return getVisibleRoomBounds(
 			this._grid,
 			this._getSensorFov(),
-			this._roomWidth,
+			this._origin,
 			this._editorMaxRangeMm(),
 		);
 	}
@@ -2320,7 +2325,7 @@ export class EPPGridPanel extends LitElement {
 
 	/** Initialize grid from room dimensions after wizard finishes */
 	private _initGridFromRoom(): void {
-		this._grid = initGridFromRoom(this._roomWidth, this._roomDepth);
+		this._gridCtrl.initGridFromRoom();
 	}
 
 	// -- Coordinate mapping (perspective transform) --
@@ -3140,6 +3145,7 @@ export class EPPGridPanel extends LitElement {
 		this._perspective = null;
 		this._roomWidth = 0;
 		this._roomDepth = 0;
+		this._origin = ORIGIN_UNSET;
 		this._grid = new Uint8Array(GRID_CELL_COUNT);
 		this._zoneConfigs = INITIAL_ZONE_SLOTS;
 		this._furniture = [];
@@ -3522,8 +3528,7 @@ export class EPPGridPanel extends LitElement {
 				.grid=${this._grid}
 				.zoneConfigs=${this._namedZones()}
 				.targets=${this._targets}
-				.roomWidth=${this._roomWidth}
-				.roomDepth=${this._roomDepth}
+				.origin=${this._origin}
 				.perspective=${this._perspective}
 				.furniture=${this._furniture}
 				.selectedFurnitureId=${this._selectedFurnitureId}
@@ -3592,9 +3597,15 @@ export class EPPGridPanel extends LitElement {
 	}
 
 	// Wraps the shared bounds-checked helper; keeps the -1 sentinel the
-	// panel's callers test with `idx >= 0` / `idx < 0`.
+	// panel's callers test with `idx >= 0` / `idx < 0`. Gated on _perspective
+	// (not just passing _origin, which is always a real value) because
+	// mapTargetToGridCell's null-origin contract is what signals "no
+	// calibration yet" — uncalibrated must fail closed, not map against
+	// _origin's placeholder as though it meant something.
 	private _targetCellIndex(x: number, y: number): number {
-		const pos = mapTargetToGridCell(x, y, this._roomWidth, this._roomDepth);
+		const pos = this._perspective
+			? mapTargetToGridCell(x, y, this._origin)
+			: null;
 		if (!pos) return -1;
 		return targetCellIndex(pos) ?? -1;
 	}
@@ -3786,6 +3797,7 @@ export class EPPGridPanel extends LitElement {
 			this._roomDepth,
 			this._perspective,
 			this._grid,
+			this._origin,
 		);
 	}
 
@@ -3813,9 +3825,10 @@ export class EPPGridPanel extends LitElement {
           .staticMaxDistance=${this._staticMaxDistance}
           .openAccordions=${this._openAccordions}
           .perspective=${this._perspective}
+          .origin=${this._origin}
+          .grid=${this._grid}
           .roomWidth=${this._roomWidth}
           .roomDepth=${this._roomDepth}
-          .grid=${this._grid}
           .saving=${this._saving}
           .dirty=${this._dirty}
           .entitiesConfig=${this._entitiesConfig || EMPTY_ENTITIES_CONFIG}
@@ -3909,8 +3922,7 @@ export class EPPGridPanel extends LitElement {
                 .grid=${this._grid}
                 .zoneConfigs=${this._namedZones()}
                 .targets=${editorTargets}
-                .roomWidth=${this._roomWidth}
-                .roomDepth=${this._roomDepth}
+                .origin=${this._origin}
                 .perspective=${this._perspective}
                 .furniture=${this._furniture}
                 .selectedFurnitureId=${this._selectedFurnitureId}

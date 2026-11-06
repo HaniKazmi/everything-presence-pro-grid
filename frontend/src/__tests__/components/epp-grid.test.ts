@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import "../../components/epp-grid.js";
 import type { EppGrid } from "../../components/epp-grid.js";
+import { mapTargetToGridCell, targetCellIndex } from "../../lib/coordinates.js";
 import type { FurnitureItem } from "../../lib/furniture.js";
 import { FURNITURE_TONE_CSS } from "../../lib/furniture-contrast.js";
 import {
@@ -24,11 +25,11 @@ import type { Target } from "../../types.js";
 
 function createGrid(overrides: Record<string, any> = {}): EppGrid {
 	const el = document.createElement("epp-grid") as any;
-	el.grid = initGridFromRoom(3000, 4000);
+	const initial = initGridFromRoom(3000, 4000);
+	el.grid = initial.grid;
+	el.origin = initial.origin;
 	el.zoneConfigs = new Array(7).fill(null);
 	el.targets = [];
-	el.roomWidth = 3000;
-	el.roomDepth = 4000;
 	el.perspective = [1, 0, 0, 0, 1, 0, 0, 0];
 	el.furniture = [];
 	el.selectedFurnitureId = null;
@@ -42,6 +43,20 @@ function createGrid(overrides: Record<string, any> = {}): EppGrid {
 	el.frozenBounds = null;
 	Object.assign(el, overrides);
 	return el as EppGrid;
+}
+
+/**
+ * Grid cell a calibration-space mm point lands on for a given origin — used
+ * instead of a hardcoded index, since which cell a point resolves to depends
+ * on the grid's origin (initGridFromRoom's row buffer — see its doc comment).
+ */
+function targetCell(
+	x: number,
+	y: number,
+	origin: { col: number; row: number },
+): number {
+	const pos = mapTargetToGridCell(x, y, origin)!;
+	return targetCellIndex(pos)!;
 }
 
 const SAMPLE_FURNITURE: FurnitureItem = {
@@ -513,7 +528,7 @@ describe("epp-grid target rendering", () => {
 
 describe("epp-grid occupancy", () => {
 	it("applies box-shadow to occupied zone cells", async () => {
-		const grid = initGridFromRoom(3000, 4000);
+		const { grid } = initGridFromRoom(3000, 4000);
 		const zoneConfigs = new Array(7).fill(null);
 		zoneConfigs[0] = { name: "Zone 1", color: ZONE_COLORS[0], type: "default" };
 
@@ -545,7 +560,7 @@ describe("epp-grid occupancy", () => {
 	});
 
 	it("gives occupied zone cells a zone-colored outer glow that overflows cell bounds", async () => {
-		const grid = initGridFromRoom(3000, 4000);
+		const { grid } = initGridFromRoom(3000, 4000);
 		const zoneConfigs = new Array(7).fill(null);
 		const zoneColor = ZONE_COLORS[0]; // "#B8E7FF"
 		zoneConfigs[0] = { name: "Zone 1", color: zoneColor, type: "default" };
@@ -588,7 +603,7 @@ describe("epp-grid occupancy", () => {
 	});
 
 	it("gives occupied rest-of-room (zone 0) cells the same outer glow approach", async () => {
-		const grid = initGridFromRoom(3000, 4000);
+		const { grid } = initGridFromRoom(3000, 4000);
 		// initGridFromRoom marks all inside cells with zone 0 by default.
 
 		const el = createGrid({
@@ -622,7 +637,7 @@ describe("epp-grid plain mode (clean card map)", () => {
 	// A grid whose inside cells carry a named zone, an interference overlay, and
 	// occupancy — i.e. every "detection-zone detail" the plain map must drop.
 	function paintedGrid() {
-		const grid = initGridFromRoom(3000, 4000);
+		const { grid } = initGridFromRoom(3000, 4000);
 		for (let i = 0; i < grid.length; i++) {
 			if (grid[i] & CELL_ROOM_BIT) {
 				grid[i] = cellSetZone(grid[i], 1);
@@ -704,9 +719,13 @@ describe("epp-grid plain mode (clean card map)", () => {
 		});
 		document.body.appendChild(el);
 		await el.updateComplete;
-		expect(cellStyles(el).some((s) => s.includes("background-image"))).toBe(
-			false,
-		);
+		// Assert on the overlay STRIPE colours specifically, not on
+		// background-image as such: the out-of-reach cross-hatch is also a
+		// background-image now (it needs the longhand so a var()/color-mix()
+		// base survives), and it is range shading, not an overlay.
+		const styles = cellStyles(el);
+		expect(styles.some((s) => s.includes("rgba(60,60,60,0.7)"))).toBe(false);
+		expect(styles.some((s) => s.includes("#cc3333"))).toBe(false);
 		document.body.removeChild(el);
 	});
 
@@ -736,7 +755,7 @@ describe("epp-grid rest-of-room colour", () => {
 	const ROOM = "rgb(10, 20, 30)";
 
 	it("recolours rest-of-room (zone 0) cells in the full grid while keeping painted zones", async () => {
-		const grid = initGridFromRoom(3000, 4000);
+		const { grid } = initGridFromRoom(3000, 4000);
 		// Paint every other inside cell as zone 1 so both zone 0 and zone 1 remain.
 		let n = 0;
 		for (let i = 0; i < grid.length; i++) {
@@ -756,7 +775,7 @@ describe("epp-grid rest-of-room colour", () => {
 	});
 
 	it("uses the room colour for the whole room in plain mode", async () => {
-		const grid = initGridFromRoom(3000, 4000);
+		const { grid } = initGridFromRoom(3000, 4000);
 		for (let i = 0; i < grid.length; i++) {
 			if (grid[i] & CELL_ROOM_BIT) grid[i] = cellSetZone(grid[i], 1);
 		}
@@ -975,8 +994,6 @@ describe("epp-grid darkness (sensor FOV)", () => {
 		const el = createGrid({
 			perspective,
 			maxRangeMm: 6000,
-			roomWidth: 3000,
-			roomDepth: 4000,
 		});
 		document.body.appendChild(el);
 		await el.updateComplete;
@@ -1017,8 +1034,6 @@ describe("epp-grid darkness (sensor FOV)", () => {
 		const el = createGrid({
 			perspective,
 			maxRangeMm: 500,
-			roomWidth: 3000,
-			roomDepth: 4000,
 		});
 		document.body.appendChild(el);
 		await el.updateComplete;
@@ -1042,9 +1057,7 @@ describe("epp-grid darkness (sensor FOV)", () => {
 		const el = createGrid({
 			perspective,
 			maxRangeMm: 500,
-			roomWidth: 3000,
-			roomDepth: 3000,
-			grid: initGridFromRoom(3000, 3000),
+			grid: initGridFromRoom(3000, 3000).grid,
 		});
 		document.body.appendChild(el);
 		await el.updateComplete;
@@ -1081,8 +1094,6 @@ describe("epp-grid darkness (sensor FOV)", () => {
 		const el = createGrid({
 			perspective,
 			maxRangeMm: 500,
-			roomWidth: 3000,
-			roomDepth: 4000,
 			editable: true,
 		});
 		document.body.appendChild(el);
@@ -1110,8 +1121,6 @@ describe("epp-grid darkness (sensor FOV)", () => {
 		const el = createGrid({
 			perspective,
 			maxRangeMm: 6000,
-			roomWidth: 3000,
-			roomDepth: 4000,
 			editable: true,
 		});
 		document.body.appendChild(el);
@@ -1136,7 +1145,7 @@ describe("epp-grid darkness (sensor FOV)", () => {
 
 	it("does not render interference stripes on dark cells", async () => {
 		const perspective = [1, 0, 1500, 0, 1, 0, 0, 0];
-		const grid = initGridFromRoom(3000, 4000);
+		const { grid } = initGridFromRoom(3000, 4000);
 		// Set interference on ALL inside cells so any dark inside cell would show stripes
 		for (let i = 0; i < grid.length; i++) {
 			if (grid[i] & CELL_ROOM_BIT) {
@@ -1146,8 +1155,6 @@ describe("epp-grid darkness (sensor FOV)", () => {
 		const el = createGrid({
 			perspective,
 			maxRangeMm: 6000,
-			roomWidth: 3000,
-			roomDepth: 4000,
 			grid,
 		});
 		document.body.appendChild(el);
@@ -1174,8 +1181,6 @@ describe("epp-grid darkness (sensor FOV)", () => {
 		const el = createGrid({
 			perspective,
 			maxRangeMm: 6000,
-			roomWidth: 3000,
-			roomDepth: 4000,
 			fadeUncovered: true,
 		});
 		document.body.appendChild(el);
@@ -1197,8 +1202,6 @@ describe("epp-grid darkness (sensor FOV)", () => {
 		const opts = {
 			perspective: [1, 0, 1500, 0, 1, 0, 0, 0],
 			maxRangeMm: 6000,
-			roomWidth: 3000,
-			roomDepth: 4000,
 		};
 
 		// Panel baseline (fade off): outside-room out-of-cone padding cells render
@@ -1238,8 +1241,6 @@ describe("epp-grid darkness (sensor FOV)", () => {
 		const el = createGrid({
 			perspective,
 			maxRangeMm: 500,
-			roomWidth: 3000,
-			roomDepth: 4000,
 			fadeUncovered: true,
 		});
 		document.body.appendChild(el);
@@ -1267,8 +1268,6 @@ describe("epp-grid darkness (sensor FOV)", () => {
 		const el = createGrid({
 			perspective,
 			maxRangeMm: 6000,
-			roomWidth: 3000,
-			roomDepth: 4000,
 		}); // fadeUncovered defaults false
 
 		document.body.appendChild(el);
@@ -1289,8 +1288,6 @@ describe("epp-grid darkness (sensor FOV)", () => {
 		const el = createGrid({
 			perspective,
 			maxRangeMm: 6000,
-			roomWidth: 3000,
-			roomDepth: 4000,
 			fadeUncovered: true,
 			roomColor: "rgb(10, 20, 30)",
 		});
@@ -1317,11 +1314,9 @@ describe("epp-grid darkness (sensor FOV)", () => {
 		const opts = {
 			perspective,
 			maxRangeMm: 6000,
-			roomWidth: 3000,
-			roomDepth: 4000,
 		};
 
-		const grid = initGridFromRoom(opts.roomWidth, opts.roomDepth);
+		const { grid, origin } = initGridFromRoom(3000, 4000);
 		const fov = computeSensorFov(perspective);
 		let cleared = 0;
 		for (let r = 0; r < GRID_ROWS; r++) {
@@ -1329,7 +1324,7 @@ describe("epp-grid darkness (sensor FOV)", () => {
 				const idx = r * GRID_COLS + c;
 				if (!cellIsInside(grid[idx])) continue;
 				if (
-					classifyCellInSensor(c, r, fov, opts.roomWidth, opts.maxRangeMm) ===
+					classifyCellInSensor(c, r, fov, origin, opts.maxRangeMm) ===
 					"out_of_cone"
 				) {
 					grid[idx] &= ~CELL_ROOM_BIT; // footprint drops this in-rect cell
@@ -1339,7 +1334,7 @@ describe("epp-grid darkness (sensor FOV)", () => {
 		}
 		expect(cleared).toBeGreaterThan(0); // fixture actually dropped some cells
 
-		const el = createGrid({ ...opts, grid, fadeUncovered: true });
+		const el = createGrid({ ...opts, grid, origin, fadeUncovered: true });
 		document.body.appendChild(el);
 		await el.updateComplete;
 		const washed = cellStyles(el).filter(
@@ -1524,8 +1519,10 @@ describe("epp-grid dismissedTargets", () => {
 		const targets: Target[] = [
 			{ x: 1500, y: 2000, status: "active", signal: 7 },
 		];
-		// Target is at cell 130 — dismissed at cell 130 → should be hidden
-		const dismissedTargets = new Map([[0, 130]]);
+		// Target's current cell — dismissed at the same cell → should be hidden.
+		// createGrid() defaults to a 3000x4000 room (see its own initGridFromRoom call).
+		const idx = targetCell(1500, 2000, initGridFromRoom(3000, 4000).origin);
+		const dismissedTargets = new Map([[0, idx]]);
 		const el = createGrid({ targets, dismissedTargets });
 		document.body.appendChild(el);
 		await el.updateComplete;
@@ -1537,12 +1534,13 @@ describe("epp-grid dismissedTargets", () => {
 	});
 
 	it("shows a target that has moved away from its dismissed cell and dispatches target-undismissed", async () => {
+		const origin = initGridFromRoom(3000, 4000).origin;
 		const targets: Target[] = [
 			{ x: 1800, y: 2000, status: "active", signal: 7 },
 		];
-		// Target is now at cell 131, but was dismissed at cell 130 → event fires
-		// and the parent (simulated by a listener here) reassigns the Map.
-		const dismissedTargets = new Map([[0, 130]]);
+		// Target is now at a different cell than where it was dismissed → event
+		// fires and the parent (simulated by a listener here) reassigns the Map.
+		const dismissedTargets = new Map([[0, targetCell(1500, 2000, origin)]]);
 		const el = createGrid({ targets, dismissedTargets });
 		document.body.appendChild(el);
 
@@ -1661,18 +1659,15 @@ describe("epp-grid dismissedTargets", () => {
 });
 
 describe("epp-grid interference target suppression", () => {
-	// For roomWidth=3000, roomDepth=4000: target at x=1500,y=2000 → cell 130
-	// cell 130 is inside the room (CELL_ROOM_BIT set by initGridFromRoom)
-
 	it("hides a target on an interference cell when zone is not occupied", async () => {
-		const grid = initGridFromRoom(3000, 4000);
-		// Cell 130: set interference (zone stays 0 = unoccupied)
-		grid[130] = cellSetOverlay(grid[130], CELL_OVERLAY_INTERFERENCE);
+		const { grid, origin } = initGridFromRoom(3000, 4000);
+		const idx = targetCell(1500, 2000, origin);
+		grid[idx] = cellSetOverlay(grid[idx], CELL_OVERLAY_INTERFERENCE);
 
 		const targets: Target[] = [
 			{ x: 1500, y: 2000, status: "active", signal: 7 },
 		];
-		const el = createGrid({ targets, grid, occupancy: {} });
+		const el = createGrid({ targets, grid, origin, occupancy: {} });
 		document.body.appendChild(el);
 		await el.updateComplete;
 
@@ -1683,16 +1678,16 @@ describe("epp-grid interference target suppression", () => {
 	});
 
 	it("shows a target on an interference cell when the zone IS occupied", async () => {
-		const grid = initGridFromRoom(3000, 4000);
-		// Cell 130: set interference AND zone 1
-		grid[130] = cellSetOverlay(grid[130], CELL_OVERLAY_INTERFERENCE);
-		grid[130] = cellSetZone(grid[130], 1);
+		const { grid, origin } = initGridFromRoom(3000, 4000);
+		const idx = targetCell(1500, 2000, origin);
+		grid[idx] = cellSetOverlay(grid[idx], CELL_OVERLAY_INTERFERENCE);
+		grid[idx] = cellSetZone(grid[idx], 1);
 
 		const targets: Target[] = [
 			{ x: 1500, y: 2000, status: "active", signal: 7 },
 		];
 		// Zone 1 is occupied
-		const el = createGrid({ targets, grid, occupancy: { 1: true } });
+		const el = createGrid({ targets, grid, origin, occupancy: { 1: true } });
 		document.body.appendChild(el);
 		await el.updateComplete;
 
@@ -1721,7 +1716,7 @@ describe("epp-grid interference stripes", () => {
 	}
 
 	function buildGridWithInterference(kind: number): Uint8Array {
-		const grid = initGridFromRoom(3000, 4000);
+		const { grid } = initGridFromRoom(3000, 4000);
 		for (let i = 0; i < grid.length; i++) {
 			if (grid[i] & CELL_ROOM_BIT) {
 				grid[i] = cellSetOverlay(grid[i], kind);
@@ -1960,8 +1955,7 @@ describe("epp-grid cell sizing (measured available width)", () => {
 		// deep room below the ceiling). This isolates width-fitting against the
 		// 48px ceiling — the case that matters on a real, taller desktop viewport.
 		const el = createGrid({
-			grid: initGridFromRoom(3000, 2000),
-			roomDepth: 2000,
+			grid: initGridFromRoom(3000, 2000).grid,
 		});
 		document.body.appendChild(el);
 		await el.updateComplete;
@@ -2073,8 +2067,6 @@ describe("epp-grid furniture auto-contrast", () => {
 	it("passes a per-item tone from the cell under each item", async () => {
 		const el = createGrid();
 		el.furniture = [SAMPLE_FURNITURE];
-		el.roomWidth = 4200;
-		el.roomDepth = 5100;
 		// Stub the DOM read so the test is deterministic (getComputedStyle is
 		// not meaningful in happy-dom): every cell reads as dark navy.
 		vi.spyOn(el as any, "_readCellRgb").mockReturnValue([18, 48, 71]);
@@ -2093,8 +2085,6 @@ describe("epp-grid furniture auto-contrast", () => {
 	it("does not recompute the tone map on a targets-only update", async () => {
 		const el = createGrid();
 		el.furniture = [SAMPLE_FURNITURE];
-		el.roomWidth = 4200;
-		el.roomDepth = 5100;
 		vi.spyOn(el as any, "_readCellRgb").mockReturnValue([18, 48, 71]);
 		document.body.appendChild(el);
 		await el.updateComplete;

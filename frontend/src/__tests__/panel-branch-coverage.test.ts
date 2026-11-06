@@ -5,6 +5,7 @@
 import { render } from "lit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { EPPGridPanel } from "../eppgrid-panel.js";
+import { seedElementGrid, seedPanelGrid } from "./helpers/seed-grid.js";
 import "../eppgrid-panel.js";
 import "../components/epp-live-sidebar.js";
 import "../components/epp-zone-sidebar.js";
@@ -12,12 +13,7 @@ import "../components/epp-settings-view.js";
 import "../components/epp-wizard.js";
 import type { EppSettingsView } from "../components/epp-settings-view.js";
 import { TARGET_COLORS } from "../constants.js";
-import {
-	CELL_ROOM_BIT,
-	cellSetZone,
-	GRID_CELL_COUNT,
-	initGridFromRoom,
-} from "../lib/grid.js";
+import { CELL_ROOM_BIT, cellSetZone, GRID_CELL_COUNT } from "../lib/grid.js";
 import { ZONE_COLORS, ZONE_TYPE_DEFAULTS } from "../lib/zone-defaults.js";
 import { createZoneEngineState } from "../lib/zone-engine.js";
 import { setupLocalize } from "../localize.js";
@@ -29,7 +25,7 @@ function createPanel() {
 		connection: { subscribeMessage: vi.fn().mockResolvedValue(() => {}) },
 	};
 	const a = el as any;
-	a._grid = initGridFromRoom(3000, 4000);
+	seedPanelGrid(a);
 	a._zoneConfigs = [
 		{ type: "default", trigger: 5, renew: 3, timeout: 10, handoff_timeout: 3 },
 		null,
@@ -113,7 +109,7 @@ function createSettingsView(
 	overrides?: Partial<Record<string, unknown>>,
 ): EppSettingsView {
 	const el = document.createElement("epp-settings-view") as EppSettingsView;
-	el.grid = initGridFromRoom(3000, 4000);
+	seedElementGrid(el);
 	el.perspective = [1, 0, 0, 0, 1, 0, 0, 0];
 	el.roomWidth = 3000;
 	el.roomDepth = 4000;
@@ -453,13 +449,14 @@ describe("_renderEditor target rendering branches", () => {
 // _renderLiveGrid: target with no grid position (returns null)
 // =========================================================
 describe("_renderLiveGrid target branches", () => {
-	it("skips targets where mapTargetToGridCell returns null", async () => {
+	it("skips targets whose cell is off-grid (targetCellIndex returns null)", async () => {
+		// The grid origin is always a valid anchor now (see lib/grid.ts's
+		// GridOrigin), so a target can no longer fail to map via "no room" —
+		// only via resolving to a cell outside the fixed 20x20 canvas.
 		const a = createPanel() as any;
-		a._roomWidth = 0; // Will cause mapTargetToGridCell to return null
-		a._roomDepth = 0;
 		a._targets = [
 			{
-				x: 100,
+				x: 999999,
 				y: 200,
 				status: "active" as const,
 				signal: 5,

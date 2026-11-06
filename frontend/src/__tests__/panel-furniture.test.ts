@@ -10,7 +10,9 @@ function createPanel(): EPPGridPanel {
 		connection: { subscribeMessage: async () => () => {} },
 	};
 	const a = el as any;
-	a._grid = initGridFromRoom(6000, 6000);
+	const initial = initGridFromRoom(6000, 6000);
+	a._grid = initial.grid;
+	a._origin = initial.origin;
 	a._zoneConfigs = new Array(7).fill(null);
 	a._activeZone = 0;
 	a._dirty = false;
