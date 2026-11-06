@@ -1107,6 +1107,52 @@ describe("epp-grid darkness (sensor FOV)", () => {
 		document.body.removeChild(el);
 	});
 
+	it("shows a painted out-of-cone cell as a room cell, not as padding", async () => {
+		// The headline case for the extendable room, and the one with no
+		// feedback before: initGridFromRoom leaves a free row ABOVE the room so
+		// the near-sensor strip is paintable, and that row is out-of-cone by
+		// construction. If the out-of-cone branch ignores the room bit, adding
+		// the cell to the room changes nothing on screen and the feature looks
+		// broken.
+		const perspective = [1, 0, 1500, 0, 1, 0, 0, 0];
+		const init = initGridFromRoom(3000, 4000);
+		const before = createGrid({
+			perspective,
+			grid: init.grid,
+			origin: init.origin,
+			maxRangeMm: 6000,
+		});
+		document.body.appendChild(before);
+		await before.updateComplete;
+		const paddingStyle = styleOfCell(before, 0, init.origin.col);
+		document.body.removeChild(before);
+
+		// Paint that same cell into the room.
+		const painted = new Uint8Array(init.grid);
+		painted[0 * GRID_COLS + init.origin.col] = CELL_ROOM_BIT;
+		const after = createGrid({
+			perspective,
+			grid: painted,
+			origin: init.origin,
+			maxRangeMm: 6000,
+		});
+		document.body.appendChild(after);
+		await after.updateComplete;
+		const roomStyle = styleOfCell(after, 0, init.origin.col);
+		document.body.removeChild(after);
+
+		// Guard the fixture itself: both cells must genuinely be out-of-cone,
+		// or this test proves nothing about the out-of-cone branch.
+		expect(paddingStyle).toContain("#c8c8c8");
+		expect(roomStyle).toContain("rgba(0,0,0,0.13)");
+
+		expect(roomStyle).not.toBe(paddingStyle);
+		// It reads as an inside cell (its own colour under the hatch), not as
+		// the flat grey used for outside-room padding.
+		expect(roomStyle).toContain("card-background-color");
+		expect(roomStyle).not.toContain("#c8c8c8");
+	});
+
 	it("keeps a named zone's colour visible on an out-of-reach cell", async () => {
 		// A zone can straddle the reach boundary; the hatch is a decoration on
 		// top of the zone colour, never a replacement for it.

@@ -40,8 +40,15 @@ import {
 	NUM_ZONE_SLOTS,
 	OVERLAY_MODE_TO_KIND,
 	type OverlayMode,
+	recentreGrid,
 } from "../lib/grid.js";
-import { autoDetectionRange, boundsToRoomMm } from "../lib/room-geometry.js";
+import {
+	autoDetectionRange,
+	boundsToRoomMm,
+	computeSensorFov,
+	sensorDeadEdge,
+	sensorFacingEdge,
+} from "../lib/room-geometry.js";
 import {
 	cloneSettingsDefault,
 	ENTITY_DEFAULTS,
@@ -254,10 +261,18 @@ export class GridStateController implements ReactiveController {
 		this.host._zoneEngineGridChanged();
 	}
 
+	/** The host's calibration as FOV geometry, or null when uncalibrated. */
+	private _sensorFov() {
+		return this.host._perspective
+			? computeSensorFov(this.host._perspective)
+			: null;
+	}
+
 	initGridFromRoom(): void {
 		const { grid, origin } = initGridFromRoom(
 			this.host._roomWidth,
 			this.host._roomDepth,
+			sensorFacingEdge(this._sensorFov()),
 		);
 		this.host._grid = grid;
 		this.host._origin = origin;
@@ -874,14 +889,36 @@ export class GridStateController implements ReactiveController {
 	// =====================================================================
 
 	async applyLayout(): Promise<void> {
+		// Rebalance a room that's drifted flush against a canvas edge before
+		// anything below reads _grid/_origin, so the zone counts, furniture
+		// filtering and the payload itself all agree with what's about to
+		// render. A shift changes origin_x/origin_y in the pushed grid blob,
+		// which the firmware's did_grid_change check already treats as a
+		// grid change — it resets the heatmap itself (epp_component.cpp's
+		// set_grid), so nothing extra is needed here for that.
+		// Rebalance into a LOCAL pair and commit it only once the save is
+		// acknowledged — same rule as the pruned zone slots below, and for
+		// the same reason: a rejected save must not leave the panel holding
+		// state the device never received. The origin is the sharper case,
+		// because a rejected origin is also the origin the retry would
+		// resend (the re-run recentre is a no-op on the now-balanced grid),
+		// so committing early turns one failure into a permanently stuck
+		// Apply button.
+		const recentred = recentreGrid(
+			this.host._grid,
+			this.host._origin,
+			sensorDeadEdge(this._sensorFov(), this.host._origin),
+		);
+		const shifted = recentred.grid !== this.host._grid;
+
 		// Build pruned zone slots locally (don't commit until after WS save).
 		// Pre-fix this committed in place before the await; a WS failure left
 		// the panel claiming the prune happened while the device still had
 		// the old zones, mismatching state across the next save.
 		const zoneCellCounts = new Map<number, number>();
-		for (let i = 0; i < this.host._grid.length; i++) {
-			if (cellIsInside(this.host._grid[i])) {
-				const zid = cellZone(this.host._grid[i]);
+		for (let i = 0; i < recentred.grid.length; i++) {
+			if (cellIsInside(recentred.grid[i])) {
+				const zid = cellZone(recentred.grid[i]);
 				if (zid > 0) {
 					zoneCellCounts.set(zid, (zoneCellCounts.get(zid) ?? 0) + 1);
 				}
@@ -898,10 +935,10 @@ export class GridStateController implements ReactiveController {
 			);
 
 		// Filter furniture completely outside the room
-		const bounds = getRoomBounds(this.host._grid);
+		const bounds = getRoomBounds(recentred.grid);
 		let filteredFurniture = this.host._furniture as FurnitureItem[];
 		if (bounds.minCol <= bounds.maxCol && bounds.minRow <= bounds.maxRow) {
-			const mm = boundsToRoomMm(bounds, this.host._origin);
+			const mm = boundsToRoomMm(bounds, recentred.origin);
 			filteredFurniture = filteredFurniture.filter(
 				(f) => !isFurnitureOutsideGrid(f, mm.minX, mm.maxX, mm.minY, mm.maxY),
 			);
@@ -920,10 +957,10 @@ export class GridStateController implements ReactiveController {
 			await this.host.hass.callWS({
 				type: "eppgrid/set_room_layout",
 				mac: this.host._selectedMac,
-				grid_bytes: Array.from(gridAtSave),
+				grid_bytes: Array.from(recentred.grid),
 				zone_slots: prunedSlots.map((z, idx) => serializeSlot(z, idx)),
 				furniture: filteredFurniture.map(serializeFurniture),
-				origin: this.host._origin,
+				origin: recentred.origin,
 			});
 			// Save settings after layout — only needed when auto distances
 			// may have changed; manual distances don't change with layout.
@@ -932,8 +969,8 @@ export class GridStateController implements ReactiveController {
 					this.host._roomWidth,
 					this.host._roomDepth,
 					this.host._perspective,
-					this.host._grid,
-					this.host._origin,
+					recentred.grid,
+					recentred.origin,
 				);
 				const targetMaxDefault = SETTINGS_DEFAULTS.target_max_distance;
 				const staticMaxDefault = SETTINGS_DEFAULTS.static_max_distance;
@@ -975,6 +1012,14 @@ export class GridStateController implements ReactiveController {
 				this.host._zoneConfigs !== zonesAtSave ||
 				this.host._furniture !== furnitureAtSave;
 			if (!editedDuringSave) {
+				if (shifted) {
+					this.host._grid = recentred.grid;
+					this.host._origin = recentred.origin;
+					// Every cell moved to a new index, so per-target
+					// continuity/dismiss state is stale (same reason
+					// applyPaintToCell calls this on every manual edit).
+					this.host._zoneEngineGridChanged();
+				}
 				this.host._zoneConfigs = prunedSlots as unknown as ZoneSlots;
 				this.host._furniture = filteredFurniture;
 				this.host._dirty = false;

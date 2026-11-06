@@ -842,12 +842,32 @@ dimensions. Constants: `GRID_COLS=20`, `GRID_ROWS=20`, `GRID_CELL_MM=300`.
 `GridOrigin` (`{col, row}`) is the anchor for the whole cell↔mm conversion — the
 grid cell sitting at calibration-space (0, 0). It is stored per device
 (`room_layout.origin`, pushed to the firmware as `origin_x`/`origin_y`) rather
-than re-derived from `roomWidth`, so both axes shift together and every
-conversion goes through one definition. `cellCenterMm(col, row, origin)` is that
-definition; `defaultOrigin(roomWidth)` produces the anchor a room's own width
-implies (centred horizontally, front edge on row 0) — what `initGridFromRoom`
-seeds a fresh calibration with, and the fallback for a layout stored before the
-field existed, mirrored by `default_origin` in `const.py`.
+than re-derived from `roomWidth`, so the painted room can be extended in any
+direction (including toward the sensor) without moving any already-painted cell.
+`cellCenterMm(col, row, origin)` is the single source of that conversion;
+`defaultOrigin(roomWidth)` reproduces the derived anchor for layouts stored
+without one, mirrored by `default_origin` in `const.py`.
+
+`initGridFromRoom` seeds the first room rectangle centred on the canvas except
+along the axis the sensor is mounted on, where it gets a single free line
+against the *dead edge* instead of half the slack — deliberately asymmetric,
+since the cells behind the mount are out-of-cone dead canvas but one of them is
+what makes the strip beside the sensor paintable. Which edge that is comes from
+the calibration (`sensorFacingEdge`/`sensorDeadEdge` in room-geometry), never
+from an assumption: the wizard is explicit that the sensor "can be anywhere", so
+a side-mounted sensor has live floor above the room and dead canvas off to one
+side. `recentreGrid(grid, origin, deadEdge)` rebalances a room that has been
+painted flush against a canvas edge into free space on the opposite side, moving
+the origin with it. Shifts along the dead axis are capped in BOTH directions so
+that reserved line is neither multiplied nor consumed (the other axis rebalances
+freely), and both axes are clamped to `ORIGIN_MAX_COL`/`ORIGIN_MAX_ROW`: the
+shifts accumulate onto the previous origin and are self-limiting only while the
+room *grows*, so the clamp is what keeps the panel from ever holding an origin
+`set_room_layout` would reject. It returns the same references when there is
+nothing to shift, which is how callers detect a real shift (the device's heatmap
+is indexed by cell position and must be reset). `applyLayout` commits the
+shifted pair only once the save is acknowledged, so a rejected save leaves panel
+and device still agreeing.
 
 **coordinates.ts** — `mapTargetToGridCell(x, y, origin)` maps room-space
 coordinates to fractional grid cell position, relative to the grid origin.

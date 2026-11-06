@@ -23,6 +23,8 @@ import {
 	median,
 	medianPoint,
 	type SensorFov,
+	sensorDeadEdge,
+	sensorFacingEdge,
 } from "../room-geometry.js";
 
 // Helper: create a simple identity-like perspective where sensor-space ≈ room-space
@@ -516,14 +518,19 @@ describe("medianPoint", () => {
 });
 
 // The render window is `getRoomBounds` (lib/grid.ts) — plain padded bounds
-// over every inside-room cell, with no sensor-reach input at all. These tests
-// pin the property that makes that the only correct answer: a room can be
-// painted past the sensor's cone, and excluding those cells would make the
-// new ones invisible.
+// over every inside-room cell, with no sensor-reach input at all. There used
+// to be a second, FOV-aware `getVisibleRoomBounds` here that excluded
+// out-of-cone cells; once a room could be painted past the sensor's cone,
+// excluding them would have made the new cells invisible, so it collapsed
+// into `getRoomBounds`. These tests pin the property that made it collapse:
+// reach must never shrink the window.
 describe("room bounds are independent of sensor reach", () => {
 	it("pads every inside cell by one, whatever the calibration", () => {
 		const { grid, origin } = initGridFromRoom(3000, 3000);
 		const bounds = getRoomBounds(grid);
+		// Room is 10 cols x 10 rows; initGridFromRoom gives it a 1-row buffer
+		// above (see that function's doc comment), so it occupies rows
+		// origin.row..origin.row+9, not row 0..9.
 		const roomCols = Math.ceil(3000 / GRID_CELL_MM);
 		const roomRows = roomCols;
 		expect(bounds.minCol).toBe(Math.max(0, origin.col - 1));
@@ -715,5 +722,104 @@ describe("boundsToRoomMm", () => {
 		// the first row at y>=0.
 		expect(mm.minY).toBe(0);
 		expect(mm.maxY).toBe(1500);
+	});
+});
+
+/**
+ * Perspective for a sensor mounted anywhere in the walked rectangle.
+ * `ahead` is the unit direction it faces, in calibration space.
+ */
+function mountedPerspective(
+	sensor: { x: number; y: number },
+	ahead: { x: number; y: number },
+	w = 4000,
+	d = 3000,
+): number[] {
+	const room = [
+		{ x: 0, y: 0 },
+		{ x: w, y: 0 },
+		{ x: w, y: d },
+		{ x: 0, y: d },
+	];
+	// Sensor frame: +y straight ahead, +x to its right.
+	const right = { x: ahead.y, y: -ahead.x };
+	const raw = room.map((p) => {
+		const vx = p.x - sensor.x;
+		const vy = p.y - sensor.y;
+		return {
+			x: vx * right.x + vy * right.y,
+			y: vx * ahead.x + vy * ahead.y,
+		};
+	});
+	return solvePerspective(raw, room)!;
+}
+
+describe("sensorFacingEdge / sensorDeadEdge", () => {
+	const SQ = Math.SQRT1_2;
+	const cases: [
+		string,
+		{ x: number; y: number },
+		{ x: number; y: number },
+		string,
+	][] = [
+		[
+			"front wall, facing into the room",
+			{ x: 2000, y: 0 },
+			{ x: 0, y: 1 },
+			"top",
+		],
+		[
+			"back wall, facing the sensor wall",
+			{ x: 2000, y: 3000 },
+			{ x: 0, y: -1 },
+			"bottom",
+		],
+		["left wall, facing right", { x: 0, y: 1500 }, { x: 1, y: 0 }, "left"],
+		["right wall, facing left", { x: 4000, y: 1500 }, { x: -1, y: 0 }, "right"],
+		[
+			"corner 2, the wizard's own example",
+			{ x: 4000, y: 0 },
+			{ x: -SQ, y: SQ },
+			"top",
+		],
+	];
+
+	for (const [name, pos, ahead, edge] of cases) {
+		it(`puts the dead canvas at the ${edge} for a sensor on the ${name}`, () => {
+			const fov = computeSensorFov(mountedPerspective(pos, ahead))!;
+			expect(sensorFacingEdge(fov)).toBe(edge);
+		});
+	}
+
+	it("returns undefined without a calibration, leaving callers on their default", () => {
+		expect(sensorFacingEdge(null)).toBeUndefined();
+		expect(sensorDeadEdge(null, { col: 0, row: 0 })).toBeUndefined();
+	});
+
+	it("reports the sensor's own grid line, not just the edge", () => {
+		// Right-wall mount at x=4000 with the room anchored at col 3:
+		// 4000/300 = 13.33 cells to the right of calibration x=0.
+		const fov = computeSensorFov(
+			mountedPerspective({ x: 4000, y: 1500 }, { x: -1, y: 0 }),
+		)!;
+		const dead = sensorDeadEdge(fov, { col: 3, row: 1 })!;
+		expect(dead.edge).toBe("right");
+		expect(dead.sensorLine).toBeCloseTo(3 + 4000 / GRID_CELL_MM, 6);
+	});
+
+	it("the row a front-wall mount treats as dead is live floor for a side mount", () => {
+		// The regression this whole parameter exists for: recentreGrid used to
+		// protect "the row above the room" as permanently out-of-cone, which
+		// is only true when the sensor is on the front wall.
+		const origin = { col: 3, row: 1 };
+		const front = computeSensorFov(
+			mountedPerspective({ x: 2000, y: 0 }, { x: 0, y: 1 }),
+		)!;
+		const side = computeSensorFov(
+			mountedPerspective({ x: 4000, y: 1500 }, { x: -1, y: 0 }),
+		)!;
+		// Row 0 = the reserved line, sampled well inside the room's width.
+		expect(classifyCellInSensor(4, 0, front, origin, 6000)).toBe("out_of_cone");
+		expect(classifyCellInSensor(4, 0, side, origin, 6000)).toBe("in_range");
 	});
 });

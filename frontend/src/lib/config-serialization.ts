@@ -10,6 +10,7 @@ import {
 	TEXT_MAX_LEN,
 } from "./furniture.js";
 import {
+	type CanvasEdge,
 	defaultOrigin,
 	GRID_CELL_COUNT,
 	type GridOrigin,
@@ -17,6 +18,7 @@ import {
 	MAX_ZONES,
 	NUM_ZONE_SLOTS,
 } from "./grid.js";
+import { computeSensorFov, sensorFacingEdge } from "./room-geometry.js";
 import { SETTINGS_DEFAULTS } from "./settings-defaults.js";
 import {
 	ZONE_COLORS,
@@ -243,12 +245,15 @@ export function parseOrigin(raw: unknown): GridOrigin | null {
  * @param layout Raw layout object
  * @param roomWidth Room width in mm
  * @param roomDepth Room depth in mm
+ * @param deadEdge Canvas edge the sensor backs onto, for the initial
+ *   rectangle's reserved line; omitted falls back to a front-wall mount.
  * @returns The grid Uint8Array plus the origin it's anchored to
  */
 export function parseGrid(
 	layout: any,
 	roomWidth: number,
 	roomDepth: number,
+	deadEdge?: CanvasEdge,
 ): { grid: Uint8Array; origin: GridOrigin } {
 	if (layout?.grid_bytes && Array.isArray(layout.grid_bytes)) {
 		// Normalize wrong-length blobs into a fresh full-size grid (copy +
@@ -273,7 +278,7 @@ export function parseGrid(
 		};
 	}
 	if (roomWidth > 0 && roomDepth > 0) {
-		return initGridFromRoom(roomWidth, roomDepth);
+		return initGridFromRoom(roomWidth, roomDepth, deadEdge);
 	}
 	return {
 		grid: new Uint8Array(GRID_CELL_COUNT),
@@ -403,6 +408,11 @@ export function parseConfig(config: any): ParsedConfig {
 		layout,
 		calibration.roomWidth,
 		calibration.roomDepth,
+		sensorFacingEdge(
+			calibration.perspective
+				? computeSensorFov(calibration.perspective)
+				: null,
+		),
 	);
 	const { zone0, zones: zoneConfigs } = parseZoneConfigs(layout);
 

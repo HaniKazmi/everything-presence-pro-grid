@@ -28,6 +28,9 @@ import {
 	gridHasInsideRoom,
 	initGridFromRoom,
 	MAX_ZONES,
+	ORIGIN_MAX_COL,
+	ORIGIN_MAX_ROW,
+	recentreGrid,
 } from "../grid.js";
 
 describe("cellIsInside", () => {
@@ -188,18 +191,20 @@ describe("initGridFromRoom", () => {
 		expect(count).toBe(50);
 	});
 
-	it("centers the room horizontally and anchors the origin to it", () => {
-		// 1800mm = 6 cols, centered in 20-col grid → starts at col 7
+	it("centers the room horizontally, but only a single free row above it vertically", () => {
+		// 1800mm = 6 cols, centered in 20-col grid → starts at col 7.
+		// 600mm = 2 rows, 18 rows of vertical slack → row buffer capped at 1
+		// (not centered — see initGridFromRoom's doc comment).
 		const { grid, origin } = initGridFromRoom(1800, 600);
 		const bounds = getRawRoomBounds(grid);
 		expect(bounds.minCol).toBe(7);
 		expect(bounds.maxCol).toBe(12);
-		expect(bounds.minRow).toBe(0);
-		expect(bounds.maxRow).toBe(1);
-		expect(origin).toEqual({ col: 7, row: 0 });
+		expect(bounds.minRow).toBe(1);
+		expect(bounds.maxRow).toBe(2);
+		expect(origin).toEqual({ col: 7, row: 1 });
 	});
 
-	it("starts room at row 0 (sensor at front wall)", () => {
+	it("falls back to row 0 when the room fills the canvas height (no slack to buffer with)", () => {
 		const { grid, origin } = initGridFromRoom(6000, 6000);
 		const bounds = getRawRoomBounds(grid);
 		expect(bounds.minRow).toBe(0);
@@ -654,6 +659,268 @@ describe("cellCenterMm", () => {
 	});
 });
 
+describe("recentreGrid", () => {
+	/** A grid with CELL_ROOM_BIT set at every listed (col, row). */
+	function gridWithCells(cells: [number, number][]): Uint8Array {
+		const grid = new Uint8Array(GRID_CELL_COUNT);
+		for (const [col, row] of cells) grid[row * GRID_COLS + col] = CELL_ROOM_BIT;
+		return grid;
+	}
+
+	it("returns the same references for an empty grid", () => {
+		const grid = new Uint8Array(GRID_CELL_COUNT);
+		const origin = { col: 5, row: 0 };
+		const result = recentreGrid(grid, origin);
+		expect(result.grid).toBe(grid);
+		expect(result.origin).toBe(origin);
+	});
+
+	it("returns the same references when already balanced on both axes", () => {
+		// cols 9-10 (5 free each side of 0..19), row 9 (9 free each side).
+		const grid = gridWithCells([
+			[9, 9],
+			[10, 9],
+		]);
+		const origin = { col: 5, row: 0 };
+		const result = recentreGrid(grid, origin);
+		expect(result.grid).toBe(grid);
+		expect(result.origin).toBe(origin);
+	});
+
+	it("shifts right when flush against the left edge with slack on the right", () => {
+		// cols 0-4 (freeLeft=0, freeRight=20-1-4=15) → dc=floor((15-0)/2)=7.
+		// Row fixed at 9: freeTop=9, freeBottom=20-1-9=10 → dr=0 (isolates the
+		// column shift so this test asserts one axis at a time).
+		const grid = gridWithCells([
+			[0, 9],
+			[4, 9],
+		]);
+		const origin = { col: 2, row: 0 };
+		const result = recentreGrid(grid, origin);
+		expect(result.grid).not.toBe(grid);
+		expect(result.origin).toEqual({ col: 9, row: 0 });
+		const bounds = getRawRoomBounds(result.grid);
+		expect(bounds.minCol).toBe(7);
+		expect(bounds.maxCol).toBe(11);
+	});
+
+	it("shifts up when flush against the bottom, reclaiming SPARE buffer rows above", () => {
+		// A user who painted several rows behind the sensor and then ran the
+		// room out of depth at row 19: recentre reclaims the surplus. Col
+		// fixed at 9: freeLeft=9, freeRight=20-1-9=10 → dc=0 (isolates the
+		// row shift).
+		const grid = gridWithCells([
+			[9, 3],
+			[9, 19],
+		]);
+		const origin = { col: 5, row: 3 };
+		const result = recentreGrid(grid, origin);
+		// freeTop=3, freeBottom=0 → dr=floor((0-3)/2)=-2 (shift up by 2)
+		expect(result.origin).toEqual({ col: 5, row: 1 });
+		const bounds = getRawRoomBounds(result.grid);
+		expect(bounds.minRow).toBe(1);
+		expect(bounds.maxRow).toBe(17);
+	});
+
+	it("never reclaims the LAST free row behind the sensor", () => {
+		// Same shape as above with only one spare row — the one
+		// initGridFromRoom reserves to make the near-sensor strip paintable.
+		// The halfway rule alone would take it (dr=floor((0-1)/2)=-1); the
+		// cap must hold it, or a room can never be extended toward the
+		// sensor again.
+		const grid = gridWithCells([
+			[9, 1],
+			[9, 19],
+		]);
+		const origin = { col: 5, row: 1 };
+		const result = recentreGrid(grid, origin);
+		expect(result.grid).toBe(grid);
+		expect(result.origin).toBe(origin);
+	});
+
+	it("leaves the deepest room that still gets a buffer row where the wizard put it", () => {
+		// 19 rows deep (5401-5700mm) is the one depth band where
+		// initGridFromRoom's reserved row leaves the room flush against the
+		// BOTTOM edge, so squeezedY is true on the wizard's own first apply.
+		// Without the cap that apply relocates the reserved row from the
+		// sensor wall to row 19, out past most configured max ranges.
+		for (const depth of [5500, 5600, 5700]) {
+			const init = initGridFromRoom(3600, depth);
+			expect(init.origin, `${depth}mm origin`).toEqual({ col: 4, row: 1 });
+			const result = recentreGrid(init.grid, init.origin);
+			expect(result.grid, `${depth}mm grid`).toBe(init.grid);
+			expect(result.origin, `${depth}mm origin`).toBe(init.origin);
+		}
+	});
+
+	it("never drops a painted cell", () => {
+		// Flush on the left and top with slack on both opposite edges, so this
+		// actually exercises a two-axis shift rather than asserting over a
+		// no-op (freeLeft=0, freeRight=13; freeTop=0, freeBottom=16).
+		const grid = gridWithCells([
+			[0, 0],
+			[3, 3],
+			[6, 2],
+		]);
+		const before = grid.reduce((n, v) => n + (v !== 0 ? 1 : 0), 0);
+		const result = recentreGrid(grid, { col: 1, row: 0 });
+		expect(result.grid).not.toBe(grid);
+		const after = result.grid.reduce((n, v) => n + (v !== 0 ? 1 : 0), 0);
+		expect(after).toBe(before);
+	});
+
+	it("leaves a freshly calibrated room exactly where the wizard put it", () => {
+		// THE regression this gate exists for. initGridFromRoom centres the room
+		// horizontally and leaves a single buffer row above it — deliberately
+		// asymmetric, because rows above the sensor are out-of-cone dead canvas.
+		// An unconditional halfway-shift would "rebalance" that buffer to ~6 rows
+		// on the very first apply, silently halving forward reach on the fixed
+		// 6 m canvas. No edge is under pressure here, so nothing may move.
+		for (const [w, d] of [
+			[3600, 2400],
+			[3000, 3000],
+			[4000, 4000],
+			[5000, 5000],
+		]) {
+			const init = initGridFromRoom(w, d);
+			const result = recentreGrid(init.grid, init.origin);
+			expect(result.grid, `${w}x${d} grid`).toBe(init.grid);
+			expect(result.origin, `${w}x${d} origin`).toBe(init.origin);
+		}
+	});
+
+	it("does not shift an off-centre room that still has room on both sides", () => {
+		// Imbalance alone is not a trigger: cols 2-6 leaves 2 free left and 13
+		// free right, but neither margin is zero, so the user can still grow
+		// either way and nothing needs reclaiming.
+		const grid = gridWithCells([
+			[2, 9],
+			[6, 9],
+		]);
+		const origin = { col: 2, row: 9 };
+		const result = recentreGrid(grid, origin);
+		expect(result.grid).toBe(grid);
+		expect(result.origin).toBe(origin);
+	});
+
+	it("caps a downward shift at one free row behind the sensor", () => {
+		// Painting one row behind the sensor (row 0, with origin.row 1) is a real
+		// request for elbow room there, so the shift happens — but the halfway
+		// rule would answer it with dr=floor(17/2)=8, stranding 8 permanently
+		// out-of-cone rows above the room and spending 2.4 m of forward reach.
+		const grid = gridWithCells([
+			[9, 0],
+			[9, 2],
+		]);
+		const result = recentreGrid(grid, { col: 5, row: 1 });
+		expect(result.origin).toEqual({ col: 5, row: 2 });
+		const bounds = getRawRoomBounds(result.grid);
+		// Exactly one free row above the room, and it sits behind the sensor.
+		expect(bounds.minRow).toBe(1);
+		expect(result.origin.row - bounds.minRow).toBe(1);
+	});
+
+	it("does not cap an upward shift (the cap only shortens, never invents)", () => {
+		// Flush at the bottom with a deep behind-sensor buffer: reclaiming those
+		// rows is exactly what should happen, and the behind-sensor cap must not
+		// block it just because origin.row is large.
+		const grid = gridWithCells([
+			[9, 4],
+			[9, 19],
+		]);
+		const result = recentreGrid(grid, { col: 5, row: 4 });
+		// freeTop=4, freeBottom=0 → dr=floor(-4/2)=-2
+		expect(result.origin).toEqual({ col: 5, row: 2 });
+		const bounds = getRawRoomBounds(result.grid);
+		expect(bounds.minRow).toBe(2);
+		expect(bounds.maxRow).toBe(17);
+	});
+
+	it("keeps accumulated drift inside the wire schema's origin bound", () => {
+		// Shifts stack on the PREVIOUS origin, so repeatedly extending a room
+		// toward one wall and applying walks the origin outward — past the
+		// ±(GRID_COLS-1) the backend schema originally allowed, which made the
+		// save fail with the new origin already in panel state. This pins the
+		// ceiling against the bound in websocket_api/_devices.py, which the
+		// two must agree on.
+		let grid = gridWithCells([[0, 10]]);
+		let origin = { col: GRID_COLS - 1, row: 10 };
+		for (let i = 0; i < 40; i++) {
+			const shifted = recentreGrid(grid, origin);
+			grid = shifted.grid;
+			origin = shifted.origin;
+			expect(Math.abs(origin.col)).toBeLessThanOrEqual(ORIGIN_MAX_COL);
+			expect(Math.abs(origin.row)).toBeLessThanOrEqual(ORIGIN_MAX_ROW);
+			// The user extends the room back to the left edge before re-applying.
+			const b = getRawRoomBounds(grid);
+			const next = new Uint8Array(grid);
+			for (let c = 0; c <= b.maxCol; c++) {
+				next[b.minRow * GRID_COLS + c] = CELL_ROOM_BIT;
+			}
+			grid = next;
+		}
+	});
+
+	it("stays inside the bound when the room MOVES instead of growing", () => {
+		// The growth case above self-limits: the room eventually fills the
+		// canvas and leaves no margin to shift into. Repositioning does not.
+		// A user whose room sits left of the sensor repaints the same 4-cell
+		// room flush against the left edge after each recentre re-centres it,
+		// and every apply adds another floor(freeRight/2) — +8 a time, so the
+		// old unclamped code crossed the wire bound on the 7th apply and left
+		// Apply permanently rejected. The clamp is what makes this finite.
+		let origin = { col: 8, row: 1 };
+		for (let i = 0; i < 30; i++) {
+			const grid = new Uint8Array(GRID_CELL_COUNT);
+			for (let r = 1; r <= 4; r++) {
+				for (let c = 0; c <= 3; c++) grid[r * GRID_COLS + c] = CELL_ROOM_BIT;
+			}
+			origin = recentreGrid(grid, origin).origin;
+			expect(Math.abs(origin.col), `apply ${i + 1}`).toBeLessThanOrEqual(
+				ORIGIN_MAX_COL,
+			);
+		}
+		// And it parks exactly ON the bound rather than stalling short of it.
+		expect(origin.col).toBe(ORIGIN_MAX_COL);
+	});
+
+	it("does not shift at all once the origin is already past the bound", () => {
+		// Only reachable from a hand-edited store. A corrective shift would
+		// have to move painted cells by more than the free margins allow, so
+		// the clamp yields 0 rather than trying to repair the origin.
+		const grid = gridWithCells([
+			[0, 5],
+			[3, 5],
+		]);
+		const origin = { col: ORIGIN_MAX_COL + 40, row: 0 };
+		const result = recentreGrid(grid, origin);
+		expect(result.grid).toBe(grid);
+		expect(result.origin).toBe(origin);
+	});
+
+	it("preserves each cell's real-world position across the shift", () => {
+		const grid = gridWithCells([[0, 5]]);
+		const origin = { col: 2, row: 0 };
+		const before = cellCenterMm(0, 5, origin);
+		const result = recentreGrid(grid, origin);
+		const bounds = getRawRoomBounds(result.grid);
+		const after = cellCenterMm(bounds.minCol, bounds.minRow, result.origin);
+		expect(after.x).toBeCloseTo(before.x, 6);
+		expect(after.y).toBeCloseTo(before.y, 6);
+	});
+
+	it("is idempotent — recentring the result again makes no further change", () => {
+		const grid = gridWithCells([
+			[0, 5],
+			[4, 5],
+		]);
+		const once = recentreGrid(grid, { col: 2, row: 0 });
+		const twice = recentreGrid(once.grid, once.origin);
+		expect(twice.grid).toBe(once.grid);
+		expect(twice.origin).toBe(once.origin);
+	});
+});
+
 describe("fitCellPx", () => {
 	// availHeightPx (3rd arg) = 0 throughout these width-only cases ⇒ no height
 	// cap, so they assert exactly the pre-height-aware behavior (regression).
@@ -713,5 +980,136 @@ describe("fitCellPx", () => {
 	it("fitCellPx still height-bounds with the desktop cap", () => {
 		// height 300 / 10 rows = 30 < cap 48 → 30 wins
 		expect(fitCellPx(2000, 2000, 300, 10, 10, 48)).toBe(30);
+	});
+});
+
+describe("dead-edge awareness (sensor mounted anywhere)", () => {
+	const roomBounds = (grid: Uint8Array) => getRawRoomBounds(grid);
+
+	function gridWithCells(cells: [number, number][]): Uint8Array {
+		const grid = new Uint8Array(GRID_CELL_COUNT);
+		for (const [col, row] of cells) grid[row * GRID_COLS + col] = CELL_ROOM_BIT;
+		return grid;
+	}
+
+	it("reserves the spare line against whichever edge the sensor backs onto", () => {
+		// 3000x3000 room = 10x10 cells, so 10 spare lines on each axis.
+		const cases = [
+			["top", { minRow: 1, minCol: 5 }],
+			["bottom", { minRow: 9, minCol: 5 }],
+			["left", { minCol: 1, minRow: 5 }],
+			["right", { minCol: 9, minRow: 5 }],
+		] as const;
+		for (const [edge, want] of cases) {
+			const { grid, origin } = initGridFromRoom(3000, 3000, edge);
+			const b = roomBounds(grid);
+			expect({ minRow: b.minRow, minCol: b.minCol }, `${edge} bounds`).toEqual(
+				want,
+			);
+			// The origin is the room's own corner either way.
+			expect(origin, `${edge} origin`).toEqual({
+				col: b.minCol,
+				row: b.minRow,
+			});
+		}
+	});
+
+	it("defaults to the front-wall mount when no edge is given", () => {
+		expect(initGridFromRoom(3000, 3000)).toEqual(
+			initGridFromRoom(3000, 3000, "top"),
+		);
+	});
+
+	it("caps the COLUMN margin for a side-mounted sensor, not the row", () => {
+		// Room flush against the right edge, sensor on that same right wall:
+		// the free columns to its right are the dead ones, so a leftward
+		// rebalance may not hoard them and may not consume the last.
+		const grid = gridWithCells([
+			[16, 5],
+			[19, 8],
+		]);
+		const origin = { col: 3, row: 5 };
+		// Sensor at grid col 19.5 — right of the room, i.e. behind it.
+		const dead = { edge: "right", sensorLine: 19.5 } as const;
+		const result = recentreGrid(grid, origin, dead);
+		const b = roomBounds(result.grid);
+		// freeLeft=16, freeRight=0 → dc=floor((0-16)/2)=-8, capped to leave
+		// exactly one dead column on the right.
+		expect(GRID_COLS - 1 - b.maxCol).toBe(1);
+		expect(result.origin.col).toBe(2);
+	});
+
+	it("frees the row axis for a side-mounted sensor", () => {
+		// Same grid, but squeezed vertically: with the dead edge on the right,
+		// rows rebalance by the plain halfway rule — no behind-sensor cap.
+		const grid = gridWithCells([
+			[8, 0],
+			[10, 3],
+		]);
+		const origin = { col: 3, row: 0 };
+		const result = recentreGrid(grid, origin, {
+			edge: "right",
+			sensorLine: 19.5,
+		});
+		// freeTop=0, freeBottom=16 → dr=8, uncapped.
+		expect(result.origin.row).toBe(8);
+	});
+
+	it("does not protect the top row when the sensor is on the side", () => {
+		// The exact shape finding 4 fixed for a front-wall mount: room on
+		// rows 1..19 with one spare row above. For a right-wall sensor that
+		// row is ordinary floor, so the rebalance is free to reclaim it.
+		const grid = gridWithCells([
+			[9, 1],
+			[9, 19],
+		]);
+		const origin = { col: 5, row: 1 };
+		const front = recentreGrid(grid, origin);
+		expect(front.grid, "front-wall mount holds the row").toBe(grid);
+
+		const side = recentreGrid(grid, origin, {
+			edge: "right",
+			sensorLine: 19.5,
+		});
+		expect(side.origin.row, "side mount reclaims it").toBe(0);
+	});
+
+	it("reclaims live in-cone rows between the sensor and a far-side room", () => {
+		// Top mount at sensorLine=1 (row 0 dead), room painted away from sensor
+		// at rows 6..19 (rows 1..5 are live free floor, row 19 is under edge
+		// pressure). Rebalancing must reclaim the live rows rather than freezing
+		// because freeDead === 1.
+		const grid = gridWithCells([
+			[9, 6],
+			[9, 19],
+		]);
+		const result = recentreGrid(
+			grid,
+			{ col: 5, row: 1 },
+			{ edge: "top", sensorLine: 1 },
+		);
+		expect(result.origin.row).toBe(-2);
+		const b = roomBounds(result.grid);
+		expect(b.minRow).toBe(3);
+		expect(b.maxRow).toBe(16);
+	});
+
+	it("counts integer sensorLine dead cells symmetrically for bottom/right mounts", () => {
+		// Bottom mount with sensorLine=18: rows 18 and 19 (2 rows) are behind
+		// the sensor; room at rows 0..17 has freeStart=0, freeEnd=2 (both dead).
+		// Rebalance should reclaim 1 surplus dead row, leaving exactly 1 dead row.
+		const grid = gridWithCells([
+			[9, 0],
+			[9, 17],
+		]);
+		const result = recentreGrid(
+			grid,
+			{ col: 5, row: 0 },
+			{ edge: "bottom", sensorLine: 18 },
+		);
+		expect(result.origin.row).toBe(1);
+		const b = roomBounds(result.grid);
+		expect(b.maxRow).toBe(18);
+		expect(GRID_ROWS - 1 - b.maxRow).toBe(1);
 	});
 });

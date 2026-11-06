@@ -800,10 +800,11 @@ describe("GridStateController", () => {
 		});
 
 		it("does not move furniture when saving and reloading onto the same origin", async () => {
-			// Round-trip regression. The origin is per-device state, not a
-			// function of roomWidth, so a configuration that omits it forces the
-			// load to guess `defaultOrigin(roomWidth)` — wrong by however far the
-			// room has been extended, and it drags all the furniture with it.
+			// Round-trip regression. The origin stopped being a function of
+			// roomWidth once the room became extendable, so a configuration that
+			// omits it forces the load to guess `defaultOrigin(roomWidth)` — and
+			// every origin this version produces has a non-zero row, so the guess
+			// is wrong by that many cells and drags all the furniture with it.
 			host._configurationName = "RoundTrip";
 			host._grid = new Uint8Array(GRID_CELL_COUNT);
 			host._grid[5 * GRID_COLS + 6] = CELL_ROOM_BIT;
@@ -1699,6 +1700,101 @@ describe("GridStateController", () => {
 	// =========================================================================
 	// applyPaintToCell(index)
 	// =========================================================================
+	describe("applyLayout() origin commit", () => {
+		// A 4x4 room painted flush against the LEFT edge: freeLeft=0,
+		// freeRight=16 → recentreGrid shifts it +8 columns on apply.
+		const flushLeftGrid = () => {
+			const g = new Uint8Array(GRID_CELL_COUNT);
+			for (let r = 1; r <= 4; r++) {
+				for (let c = 0; c <= 3; c++) g[r * GRID_COLS + c] = CELL_ROOM_BIT;
+			}
+			return g;
+		};
+
+		beforeEach(() => {
+			host = mockHost({
+				_selectedMac: "AA:BB:CC:DD:EE:FF",
+				_targetAutoDistance: false,
+				_staticAutoDistance: false,
+			});
+			ctrl = new GridStateController(host as any);
+			host._grid = flushLeftGrid();
+			host._origin = { col: 8, row: 1 };
+			host.hass.callWS.mockResolvedValue({});
+		});
+
+		it("sends the recentred grid and origin, not the pre-shift pair", async () => {
+			await ctrl.applyLayout();
+
+			const payload = host.hass.callWS.mock.calls.find(
+				(c: any[]) => c[0].type === "eppgrid/set_room_layout",
+			)?.[0];
+			expect(payload.origin).toEqual({ col: 16, row: 1 });
+			// grid_bytes must be the SHIFTED cells — the origin and the cells
+			// have to describe the same room or the device puts it 2.1m off.
+			expect(payload.grid_bytes[1 * GRID_COLS + 8]).toBe(CELL_ROOM_BIT);
+			expect(payload.grid_bytes[1 * GRID_COLS + 0]).toBe(0);
+		});
+
+		it("commits the shift to panel state once the save is acknowledged", async () => {
+			await ctrl.applyLayout();
+
+			expect(host._origin).toEqual({ col: 16, row: 1 });
+			expect(host._grid[1 * GRID_COLS + 8]).toBe(CELL_ROOM_BIT);
+			expect(host._zoneEngineGridChanged).toHaveBeenCalled();
+		});
+
+		it("leaves panel state untouched when the save is rejected", async () => {
+			// The bug this guards is worse than a normal failed save: the
+			// origin was committed BEFORE the await, and re-running
+			// recentreGrid on the now-balanced grid is a no-op, so a retry
+			// resent the same rejected origin forever.
+			const gridBefore = host._grid;
+			const originBefore = host._origin;
+			host.hass.callWS.mockRejectedValue(new Error("ws fail"));
+
+			await expect(ctrl.applyLayout()).rejects.toThrow();
+
+			expect(host._grid).toBe(gridBefore);
+			expect(host._origin).toBe(originBefore);
+			expect(host._zoneEngineGridChanged).not.toHaveBeenCalled();
+		});
+
+		it("retrying after a failure sends the same payload again", async () => {
+			host.hass.callWS.mockRejectedValueOnce(new Error("ws fail"));
+			await expect(ctrl.applyLayout()).rejects.toThrow();
+
+			host.hass.callWS.mockResolvedValue({});
+			await ctrl.applyLayout();
+
+			const payloads = host.hass.callWS.mock.calls
+				.filter((c: any[]) => c[0].type === "eppgrid/set_room_layout")
+				.map((c: any[]) => c[0].origin);
+			expect(payloads).toEqual([
+				{ col: 16, row: 1 },
+				{ col: 16, row: 1 },
+			]);
+			expect(host._origin).toEqual({ col: 16, row: 1 });
+		});
+
+		it("does not commit the shift when the user edited during the save", async () => {
+			let release: (v: unknown) => void = () => {};
+			host.hass.callWS.mockImplementation(
+				() => new Promise((r) => (release = r)),
+			);
+			const inFlight = ctrl.applyLayout();
+			// User paints while the round-trip is open (clone-then-mutate).
+			const edited = new Uint8Array(host._grid);
+			edited[0] = CELL_ROOM_BIT;
+			host._grid = edited;
+			release({});
+			await inFlight;
+
+			expect(host._grid).toBe(edited);
+			expect(host._origin).toEqual({ col: 8, row: 1 });
+		});
+	});
+
 	describe("applyLayout() in-flight edit tracking", () => {
 		function deferredRoomLayoutWS() {
 			let resolveWS: (v: unknown) => void = () => {};

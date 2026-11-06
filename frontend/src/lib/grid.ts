@@ -22,6 +22,20 @@ export const GRID_CELL_MM = 300; // each cell represents 300mm x 300mm
 export const MAX_RANGE = 6000;
 
 /**
+ * Widest origin, in whole cells, that `set_room_layout` accepts on either
+ * axis. Three canvases of slack: far beyond anything a real room reaches,
+ * while still rejecting junk.
+ *
+ * `recentreGrid` clamps its own output to this, so the panel can never hold
+ * an origin the backend will reject — a rejected save would otherwise leave
+ * the new origin committed to panel state with no way to retry out of it.
+ * Mirrored by `ORIGIN_MAX_COL`/`ORIGIN_MAX_ROW` in `custom_components/
+ * eppgrid/const.py`; the two MUST agree.
+ */
+export const ORIGIN_MAX_COL = 3 * GRID_COLS;
+export const ORIGIN_MAX_ROW = 3 * GRID_ROWS;
+
+/**
  * Largest integer cell size (px) that keeps a visCols×visRows grid within the
  * maxGridPx ceiling, the per-cell `maxCellPx` cap, AND the available container
  * width/height.
@@ -230,12 +244,15 @@ export function alignTemplateGrid(
  * cell (0,0)'s top-left corner is `(-origin.col * GRID_CELL_MM, -origin.row *
  * GRID_CELL_MM)`. Equivalently, `origin.col`/`origin.row` are the grid
  * col/row at which calibration-space (0,0) — the walked rectangle's front-left
- * corner — falls. Always a whole number of cells: the room is painted on that
- * grid, so nothing can anchor it between cells.
+ * corner — falls. Always a whole number of cells: every origin that can exist
+ * is a multiple of GRID_CELL_MM, since it only ever moves by painting or by
+ * the auto-recentre shifting the grid by whole cells.
  *
  * This is the single source of the cell-space ↔ calibration-space offset —
  * every conversion between grid cells and calibration-relative mm must go
- * through a value of this shape.
+ * through a value of this shape, mirrored on the backend by
+ * `room_layout["origin"]` and pushed to the device as `origin_x`/`origin_y`
+ * (see `device_manager/_connection.py`).
  */
 export interface GridOrigin {
 	col: number;
@@ -252,10 +269,12 @@ export interface GridOrigin {
 export const ORIGIN_UNSET: GridOrigin = Object.freeze({ col: 0, row: 0 });
 
 /**
- * The anchor a room gets from its width alone: centred horizontally, front
- * edge on row 0 (the sensor wall). The backend derives the same placement when
- * it pushes a grid, so the two MUST stay in sync (see `_connection.py`) or the
- * panel draws the room a column away from where the firmware places it.
+ * The origin used for a freshly-calibrated room with no stored origin yet:
+ * the walked rectangle centered horizontally, front edge at row 0 (the
+ * sensor wall). Also the fallback the backend derives when an older install
+ * has never saved an explicit origin — the two MUST stay in sync (mirrored by
+ * `default_origin` in `const.py`), or the panel draws such a room a column
+ * away from where the firmware places it.
  *
  * The truncation and the floor of 1 column exist to match Python's
  * `-(-int(room_width) // 300)` exactly: a width a fraction of a millimetre
@@ -286,21 +305,75 @@ export function cellCenterMm(
 }
 
 /**
- * Initialize a grid from room dimensions (mm) — centred horizontally, front
- * edge on row 0 — and return it with the origin that anchors it. The two are
- * a pair: a grid is meaningless without the anchor its cells were laid out
- * against, so nothing here ever hands back one without the other.
+ * One of the four edges of the fixed 20×20 canvas.
+ *
+ * Used to name the edge the sensor has its back to, which is the only edge
+ * whose free cells are worthless: the sensor can never see behind itself, so
+ * canvas spent there is canvas taken away from the room's real reach. Which
+ * edge that is depends entirely on where the sensor is mounted — the wizard
+ * is explicit that it "can be anywhere", and the walked rectangle's corner
+ * order defines calibration space, not the mount — so it has to be derived
+ * from the calibration, never assumed. See `sensorDeadEdge` in room-geometry.
+ */
+export type CanvasEdge = "top" | "bottom" | "left" | "right";
+
+/**
+ * The canvas edge behind the sensor, plus where the sensor itself sits on
+ * that edge's axis — a fractional grid row for `top`/`bottom`, a fractional
+ * grid col for `left`/`right`.
+ *
+ * The line matters because only free cells BEYOND the sensor are dead: on a
+ * room painted away from its mount, the free cells between the sensor and the
+ * room are ordinary in-cone floor the user may well want to paint.
+ */
+export interface DeadEdge {
+	edge: CanvasEdge;
+	sensorLine: number;
+}
+
+/** The historical assumption: sensor on the front wall, facing down the grid. */
+const TOP_MOUNT = (origin: GridOrigin): DeadEdge => ({
+	edge: "top",
+	sensorLine: origin.row,
+});
+
+/**
+ * Initialize a grid from room dimensions (mm), centred on the canvas except
+ * along the axis the sensor is mounted on, where the walked rectangle gets a
+ * single free line against the `deadEdge` instead of half the slack.
+ *
+ * The asymmetry is the point: the cells behind the mount are permanently out
+ * of the sensor's cone, so splitting the canvas's spare rows (or columns)
+ * evenly would spend most of a fixed 6m canvas on space that can never detect
+ * anything, leaving too little for the room's actual reach. One line is enough
+ * to make the strip beside the sensor paintable immediately; `recentreGrid`
+ * grows it further, reactively, only if a save shows the user painting into it.
+ *
+ * `deadEdge` defaults to the top, which is the historical behaviour and the
+ * right answer for the common front-wall mount — but it is only a default.
+ * Pass the real edge (`sensorDeadEdge`) whenever a calibration is available.
  */
 export function initGridFromRoom(
 	roomWidth: number,
 	roomDepth: number,
+	deadEdge: CanvasEdge = "top",
 ): { grid: Uint8Array; origin: GridOrigin } {
 	const grid = new Uint8Array(GRID_CELL_COUNT);
 
 	const roomCols = Math.ceil(roomWidth / GRID_CELL_MM);
 	const roomRows = Math.ceil(roomDepth / GRID_CELL_MM);
-	const startCol = Math.floor((GRID_COLS - roomCols) / 2);
-	const startRow = 0; // sensor is at front wall
+	const isVerticalDead = deadEdge === "top" || deadEdge === "bottom";
+	const atFarEnd = deadEdge === "bottom" || deadEdge === "right";
+	// One free line against the dead edge; the far side keeps the rest.
+	const against = (slack: number): number =>
+		slack >= 1 ? (atFarEnd ? slack - 1 : 1) : 0;
+
+	const startCol = isVerticalDead
+		? Math.floor((GRID_COLS - roomCols) / 2)
+		: against(GRID_COLS - roomCols);
+	const startRow = isVerticalDead
+		? against(GRID_ROWS - roomRows)
+		: Math.max(0, Math.floor((GRID_ROWS - roomRows) / 2));
 
 	for (let r = 0; r < GRID_ROWS; r++) {
 		for (let c = 0; c < GRID_COLS; c++) {
@@ -318,4 +391,166 @@ export function initGridFromRoom(
 	}
 
 	return { grid, origin: { col: startCol, row: startRow } };
+}
+
+/**
+ * Shorten `delta` so `origin + delta` lands inside ±`max`, without ever
+ * flipping its sign or lengthening it. An origin already outside the bound
+ * (only reachable from a hand-edited store) yields 0 rather than a corrective
+ * shift, since a shift is only proven safe against the room's free margins —
+ * moving cells to repair the origin could push painted cells off the canvas.
+ */
+function limitToOriginBound(
+	origin: number,
+	delta: number,
+	max: number,
+): number {
+	if (delta > 0) return Math.max(0, Math.min(delta, max - origin));
+	if (delta < 0) return Math.min(0, Math.max(delta, -max - origin));
+	return 0;
+}
+
+/**
+ * Shorten a shift so the free margin against the dead edge ends up at one
+ * cell: `away` is the sign of the delta that grows that margin. A shift may
+ * only be shortened, never lengthened or reversed — this decides how much of
+ * an already-justified rebalance to keep, it never manufactures one.
+ *
+ * When reclaiming space toward the dead edge (`toward < 0`), the last dead
+ * cell is protected only when there are no live free cells between the sensor
+ * and the room (`freeLive === 0`) — otherwise reclaiming those live cells
+ * would be blocked forever by the single behind-sensor buffer row.
+ */
+function capDeadMargin(
+	delta: number,
+	freeDead: number,
+	freeLive: number,
+	away: number,
+): number {
+	const toward = away * delta;
+	if (toward > 0) return away * Math.min(toward, Math.max(0, 1 - freeDead));
+	if (toward < 0 && freeDead >= 1 && freeLive === 0) {
+		return away * Math.max(toward, 1 - freeDead);
+	}
+	return delta;
+}
+
+/**
+ * Compute the whole-cell shift for a single axis (`col` or `row`) when the
+ * painted span `[minIdx, maxIdx]` is squeezed against either end of a
+ * `gridLen`-cell axis.
+ *
+ * `deadSign` is `+1` when the sensor's dead edge is index 0 (`top`/`left`),
+ * `-1` when it is `gridLen - 1` (`bottom`/`right`), and `0` when the sensor is
+ * mounted on the perpendicular axis (so this axis rebalances freely).
+ */
+function rebalanceAxis(
+	minIdx: number,
+	maxIdx: number,
+	gridLen: number,
+	originVal: number,
+	maxOrigin: number,
+	deadSign: -1 | 0 | 1,
+	sensorLine: number,
+): number {
+	const freeStart = minIdx;
+	const freeEnd = gridLen - 1 - maxIdx;
+	// Only EDGE PRESSURE triggers a shift: one margin on the axis has to be
+	// zero, i.e. the user has actually painted right up against that edge.
+	if (freeStart > 0 && freeEnd > 0) return 0;
+
+	let delta = Math.floor((freeEnd - freeStart) / 2);
+	if (deadSign !== 0) {
+		const freeNear = deadSign > 0 ? freeStart : freeEnd;
+		// Dead cells are indices < sensorLine for top/left (count: floor(sensorLine))
+		// and indices >= sensorLine for bottom/right (count: gridLen - ceil(sensorLine)).
+		const deadCells =
+			deadSign > 0 ? Math.floor(sensorLine) : gridLen - Math.ceil(sensorLine);
+		const freeDead = Math.max(0, Math.min(freeNear, deadCells));
+		const freeLive = freeNear - freeDead;
+		delta = capDeadMargin(delta, freeDead, freeLive, deadSign);
+	}
+	return limitToOriginBound(originVal, delta, maxOrigin);
+}
+
+/**
+ * Rebalance a grid whose painted room has drifted flush against a canvas
+ * edge, using free rows/cols on the OPPOSITE edge — so repeatedly painting
+ * toward one wall doesn't run the room out of canvas on that side while the
+ * far side sits empty and unreachable. Shifts by whole cells only, and only
+ * ever INTO free space, so it can never drop a painted cell: run at apply
+ * time, not continuously, so it only reacts to genuine, already-painted
+ * pressure against an edge rather than pre-emptively guessing.
+ *
+ * The trigger is per-axis edge pressure — a zero margin on one side — not
+ * mere imbalance. An unconditional halfway-shift would fire on the first
+ * apply after every calibration and immediately undo `initGridFromRoom`'s
+ * deliberately asymmetric row placement, which is the difference between
+ * "one spare row near the sensor" and "a third of the canvas stranded
+ * behind the sensor wall". The initial buffer is a *default*, not a
+ * ceiling, but it takes a painted cell against row 0 to raise it.
+ *
+ * The `deadEdge` axis is further asymmetric on purpose. Free cells behind the
+ * mount are permanently out-of-cone, but exactly one of them is what makes the
+ * strip beside the sensor paintable, so shifts along that axis are capped in
+ * BOTH directions to hold the count at one; the other axis has no such notion
+ * and rebalances freely. WHICH edge that is comes from the calibration, not
+ * from an assumption about where the sensor hangs — the default is only the
+ * common front-wall mount. Both axes are additionally clamped so the resulting
+ * origin stays inside `ORIGIN_MAX_COL`/`ORIGIN_MAX_ROW` — the shifts
+ * accumulate, and are self-limiting only while the room grows.
+ *
+ * Returns the SAME grid/origin references (not copies) when there's nothing
+ * to shift, so callers can use reference equality to skip work that only
+ * needs to happen on an actual shift (e.g. resetting the on-device heatmap,
+ * whose cells are indexed by position and would otherwise silently point at
+ * the wrong patch of floor after a shift).
+ */
+export function recentreGrid(
+	grid: Uint8Array,
+	origin: GridOrigin,
+	dead: DeadEdge = TOP_MOUNT(origin),
+): { grid: Uint8Array; origin: GridOrigin } {
+	if (!gridHasInsideRoom(grid)) return { grid, origin };
+	const bounds = getRawRoomBounds(grid);
+
+	const isVerticalDead = dead.edge === "top" || dead.edge === "bottom";
+	const deadSign: -1 | 1 = dead.edge === "top" || dead.edge === "left" ? 1 : -1;
+
+	const dc = rebalanceAxis(
+		bounds.minCol,
+		bounds.maxCol,
+		GRID_COLS,
+		origin.col,
+		ORIGIN_MAX_COL,
+		isVerticalDead ? 0 : deadSign,
+		dead.sensorLine,
+	);
+	const dr = rebalanceAxis(
+		bounds.minRow,
+		bounds.maxRow,
+		GRID_ROWS,
+		origin.row,
+		ORIGIN_MAX_ROW,
+		isVerticalDead ? deadSign : 0,
+		dead.sensorLine,
+	);
+
+	if (dc === 0 && dr === 0) return { grid, origin };
+
+	const shifted = new Uint8Array(GRID_CELL_COUNT);
+	for (let r = 0; r < GRID_ROWS; r++) {
+		for (let c = 0; c < GRID_COLS; c++) {
+			const val = grid[r * GRID_COLS + c];
+			if (val === 0) continue;
+			const nr = r + dr;
+			const nc = c + dc;
+			if (nr < 0 || nr >= GRID_ROWS || nc < 0 || nc >= GRID_COLS) continue;
+			shifted[nr * GRID_COLS + nc] = val;
+		}
+	}
+	return {
+		grid: shifted,
+		origin: { col: origin.col + dc, row: origin.row + dr },
+	};
 }

@@ -1,6 +1,8 @@
 import {
+	type CanvasEdge,
 	cellCenterMm,
 	cellIsInside,
+	type DeadEdge,
 	GRID_CELL_MM,
 	GRID_COLS,
 	type GridOrigin,
@@ -36,6 +38,52 @@ export function computeSensorFov(perspective: number[]): SensorFov | null {
 	const len = Math.sqrt(dx * dx + dy * dy);
 	if (!Number.isFinite(len) || len < 1e-6) return null;
 	return { sensorPos: origin, dirX: dx / len, dirY: dy / len };
+}
+
+/**
+ * Which canvas edge the sensor has its back to, and where the sensor sits on
+ * that edge's axis — the input `recentreGrid` and `initGridFromRoom` need in
+ * order to reserve their spare line against dead canvas rather than against
+ * an assumed front-wall mount.
+ *
+ * The wizard is explicit that the sensor "can be anywhere" (its own worked
+ * example puts it in corner 2), and calibration space is defined by the
+ * walked rectangle's corner order, not by the mount — so a side- or
+ * corner-mounted sensor genuinely has live floor above the room and dead
+ * canvas off to one side.
+ *
+ * The edge is the dominant axis of the direction the sensor faces away from.
+ * For a diagonal mount the dead region is a corner rather than a full line, so
+ * neither candidate edge is entirely dead; the tie goes to the vertical axis,
+ * which is the more expensive one on a canvas whose depth carries the range.
+ *
+ * Returns undefined with no calibration, which leaves the callers on their
+ * documented front-wall default.
+ */
+export function sensorFacingEdge(
+	fov: SensorFov | null,
+): CanvasEdge | undefined {
+	if (!fov) return undefined;
+	if (Math.abs(fov.dirY) >= Math.abs(fov.dirX)) {
+		return fov.dirY >= 0 ? "top" : "bottom";
+	}
+	return fov.dirX >= 0 ? "left" : "right";
+}
+
+/**
+ * `sensorFacingEdge` plus the sensor's own position along that edge's axis,
+ * as a fractional grid line. Needed by `recentreGrid`, which must not count
+ * free cells between the sensor and the room as dead.
+ */
+export function sensorDeadEdge(
+	fov: SensorFov | null,
+	origin: GridOrigin,
+): DeadEdge | undefined {
+	const edge = sensorFacingEdge(fov);
+	if (!edge || !fov) return undefined;
+	return edge === "top" || edge === "bottom"
+		? { edge, sensorLine: origin.row + fov.sensorPos.y / GRID_CELL_MM }
+		: { edge, sensorLine: origin.col + fov.sensorPos.x / GRID_CELL_MM };
 }
 
 /**
@@ -354,6 +402,8 @@ export function getGridRoomMetrics(
 
 	// Sensor position: prefer fov (when provided), then perspective, falling
 	// back to the top-centre of the painted room in calibration-space mm.
+	// Both terms go through the origin because a room extended left of, or
+	// toward, the sensor sits at negative x/y.
 	const refPos = fov?.sensorPos ??
 		getSensorRoomPosition(perspective) ?? {
 			x: ((bounds.minCol + bounds.maxCol + 1) / 2 - origin.col) * GRID_CELL_MM,

@@ -361,6 +361,19 @@ def _strict_int(value: Any) -> int:
         # 300mm cells (not mm) — the smallest unit an origin can ever
         # meaningfully take, since every painted cell sits on that grid.
         #
+        # The bound is deliberately loose. The panel's auto-recentre
+        # (recentreGrid) adds its shift to the PREVIOUS origin, so repeatedly
+        # extending a room toward one wall and applying accumulates. Nor is
+        # that accumulation bounded on its own: it self-limits only while the
+        # room GROWS, and a room repainted flush against one edge and trimmed
+        # on the other keeps a full margin to shift into forever. The panel
+        # therefore clamps recentreGrid's output to these same numbers, so a
+        # well-behaved client cannot reach the bound at all -- what remains
+        # here is the backstop against junk, not the enforcement. (It matters
+        # that the clamp lives in the panel: a rejection here lands with the
+        # offending origin already committed to panel state, where no retry
+        # clears it.)
+        #
         # Omitted by callers that do not specify it; the connection layer
         # falls back to the room_width-derived value when no origin is stored.
         vol.Optional("origin"): vol.Schema(
