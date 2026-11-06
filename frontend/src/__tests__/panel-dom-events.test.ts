@@ -1653,3 +1653,47 @@ describe("unreachable-paint hint wiring (panel inline)", () => {
 		expect(c.querySelector(".unreachable-hint")).toBeNull();
 	});
 });
+
+describe("walked-quad outline (panel inline)", () => {
+	const CORNERS = [
+		{ raw_x: -1000, raw_y: 500, offset_side: 0, offset_fb: 0 },
+		{ raw_x: 1000, raw_y: 500, offset_side: 0, offset_fb: 0 },
+		{ raw_x: 1000, raw_y: 3000, offset_side: 0, offset_fb: 0 },
+		{ raw_x: -1000, raw_y: 3000, offset_side: 0, offset_fb: 0 },
+	];
+
+	it("projects all four walked corners through the perspective", () => {
+		const a = createPanel() as any;
+		a._calibrationCorners = CORNERS;
+		const pts = a._walkedQuadPoints();
+
+		expect(pts).toHaveLength(4);
+		for (const p of pts) {
+			expect(Number.isFinite(p.x)).toBe(true);
+			expect(Number.isFinite(p.y)).toBe(true);
+		}
+	});
+
+	it("returns null when the device has no stored corners", () => {
+		const a = createPanel() as any;
+		a._calibrationCorners = null;
+		expect(a._walkedQuadPoints()).toBeNull();
+	});
+
+	it("memoises, so a radar frame doesn't re-mark walkedQuad as changed", () => {
+		const a = createPanel() as any;
+		a._calibrationCorners = CORNERS;
+		expect(a._walkedQuadPoints()).toBe(a._walkedQuadPoints());
+	});
+
+	it("recomputes when the calibration changes", () => {
+		const a = createPanel() as any;
+		a._calibrationCorners = CORNERS;
+		const first = a._walkedQuadPoints();
+		a._calibrationCorners = CORNERS.map((c) => ({
+			...c,
+			raw_y: c.raw_y + 100,
+		}));
+		expect(a._walkedQuadPoints()).not.toBe(first);
+	});
+});

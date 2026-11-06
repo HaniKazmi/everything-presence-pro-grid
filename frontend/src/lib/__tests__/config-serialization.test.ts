@@ -101,6 +101,113 @@ describe("parseCalibration", () => {
 		const result = parseCalibration(config);
 		expect(result.perspective).toBeNull();
 	});
+
+	it("parses valid corners (display-only, for the walked-quad outline)", () => {
+		const config = {
+			calibration: {
+				perspective: [1, 0, 0, 0, 1, 0, 0, 0],
+				room_width: 3000,
+				room_depth: 4000,
+				corners: [
+					{ raw_x: 0, raw_y: 0, offset_side: 0, offset_fb: 0 },
+					{ raw_x: 3000, raw_y: 0, offset_side: 0, offset_fb: 0 },
+					{ raw_x: 3000, raw_y: 4000, offset_side: 0, offset_fb: 0 },
+					{ raw_x: 0, raw_y: 4000, offset_side: 650, offset_fb: 650 },
+				],
+			},
+		};
+		const result = parseCalibration(config);
+		expect(result.corners).toEqual([
+			{ raw_x: 0, raw_y: 0, offset_side: 0, offset_fb: 0 },
+			{ raw_x: 3000, raw_y: 0, offset_side: 0, offset_fb: 0 },
+			{ raw_x: 3000, raw_y: 4000, offset_side: 0, offset_fb: 0 },
+			{ raw_x: 0, raw_y: 4000, offset_side: 650, offset_fb: 650 },
+		]);
+	});
+
+	it("defaults missing offset_side/offset_fb to 0", () => {
+		const config = {
+			calibration: {
+				perspective: [1, 0, 0, 0, 1, 0, 0, 0],
+				room_width: 3000,
+				room_depth: 4000,
+				corners: [
+					{ raw_x: 0, raw_y: 0 },
+					{ raw_x: 3000, raw_y: 0 },
+					{ raw_x: 3000, raw_y: 4000 },
+					{ raw_x: 0, raw_y: 4000 },
+				],
+			},
+		};
+		const result = parseCalibration(config);
+		expect(result.corners?.[0]).toEqual({
+			raw_x: 0,
+			raw_y: 0,
+			offset_side: 0,
+			offset_fb: 0,
+		});
+	});
+
+	it("returns null corners when the field is absent (calibration predates it)", () => {
+		const config = {
+			calibration: {
+				perspective: [1, 0, 0, 0, 1, 0, 0, 0],
+				room_width: 3000,
+				room_depth: 4000,
+			},
+		};
+		const result = parseCalibration(config);
+		expect(result.corners).toBeNull();
+	});
+
+	it("returns null corners when malformed (wrong length)", () => {
+		const config = {
+			calibration: {
+				perspective: [1, 0, 0, 0, 1, 0, 0, 0],
+				room_width: 3000,
+				room_depth: 4000,
+				corners: [{ raw_x: 0, raw_y: 0 }],
+			},
+		};
+		const result = parseCalibration(config);
+		expect(result.corners).toBeNull();
+	});
+
+	it("returns null corners when a corner is missing raw_x/raw_y", () => {
+		const config = {
+			calibration: {
+				perspective: [1, 0, 0, 0, 1, 0, 0, 0],
+				room_width: 3000,
+				room_depth: 4000,
+				corners: [
+					{ raw_x: 0, raw_y: 0 },
+					{ raw_x: 3000 },
+					{ raw_x: 3000, raw_y: 4000 },
+					{ raw_x: 0, raw_y: 4000 },
+				],
+			},
+		};
+		const result = parseCalibration(config);
+		expect(result.corners).toBeNull();
+	});
+
+	it("returns null corners when calibration itself is invalid", () => {
+		const config = {
+			calibration: {
+				perspective: [0, 0, 0, 0, 0, 0, 0, 0],
+				room_width: 3000,
+				room_depth: 4000,
+				corners: [
+					{ raw_x: 0, raw_y: 0 },
+					{ raw_x: 3000, raw_y: 0 },
+					{ raw_x: 3000, raw_y: 4000 },
+					{ raw_x: 0, raw_y: 4000 },
+				],
+			},
+		};
+		const result = parseCalibration(config);
+		expect(result.corners).toBeNull();
+	});
 });
 
 describe("parseFurniture type validation", () => {

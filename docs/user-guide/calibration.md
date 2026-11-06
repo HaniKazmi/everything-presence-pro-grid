@@ -30,6 +30,13 @@ sit where they actually are in the room.
     for calibration purposes. You can always add or remove room cells from the grid
     later on.
 
+    Walk as big a rectangle as you comfortably can, though. The mapping is exact at
+    the four points you marked and drifts the further out it has to extrapolate, so
+    a 1 m box in the middle of a 5 m room will put targets visibly wrong at the
+    walls. After saving, the four points you walked are drawn on the grid as a
+    dashed outline so you can see how far the room extends beyond what was actually
+    measured.
+
 ## Running the wizard
 
 The wizard is accessed from the **Live overview** screen on the Device
@@ -95,7 +102,8 @@ After saving, it takes you back to the **Live overview** screen where you can
 check that:
 
 - **Walls line up:** The edges of the grid should follow the visible edges of
-    your room's floor plan.
+    your room's floor plan — or, if you deliberately walked a smaller rectangle,
+    that the dashed outline sits where you actually walked.
 - **A real target tracks correctly:** Walk a short path along a wall and check
     that the marker stays close to the grid edge.
 

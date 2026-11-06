@@ -806,7 +806,15 @@ on delete (`room_width = 0`), then calls `async_update_zone_entities` to
 enable/disable zone entities accordingly.
 
 **Request:**
-`{ "type": "eppgrid/set_setup", "mac": str, "perspective": float[8], "room_width": float, "room_depth": float }`
+`{ "type": "eppgrid/set_setup", "mac": str, "perspective": float[8], "room_width": float, "room_depth": float, "corners"?: {"raw_x": float, "raw_y": float, "offset_side"?: float, "offset_fb"?: float}[4] }`
+
+`corners` is the four raw wizard captures the perspective matrix was solved from
+— sensor-space mm (`raw_x`/`raw_y`) plus the wall offsets entered for a corner
+the user couldn't stand in (`offset_side`/`offset_fb`, both defaulting to 0) —
+in wizard order (front-left, front-right, back-right, back-left). It is optional
+(absent for calibrations predating it) and is stored, not pushed: the panel
+draws them as the walked-quad outline so extrapolation distance is visible. They
+are never fed back into the homography.
 
 ### `set_room_layout`
 
@@ -1388,7 +1396,7 @@ at all" from "this build compiled it out."
 ```python
 {
     "AA:BB:CC:DD:EE:FF": {
-        "calibration": {"perspective": [8 floats], "room_width": float, "room_depth": float},
+        "calibration": {"perspective": [8 floats], "room_width": float, "room_depth": float, "corners": [4 {"raw_x","raw_y","offset_side","offset_fb"}]},
         "room_layout": {"grid_bytes": [400 ints], "zone_slots": ZoneSlot[8], "furniture": [...], "origin": {"col": int, "row": int}},
         "env_calibration": {"temperature_offset": float, "humidity_offset": float, "illuminance_offset": float},
         "motion_timeout": {"timeout": float},
@@ -1405,13 +1413,14 @@ present), slots 1-7 hold named zones or `null`. This is the 0.94.0-or-newer
 storage format; layouts written by 0.93.x (with top-level `room_*` fields) are
 not migrated and must be re-applied once after upgrade.
 
-`room_layout.origin` is optional and absent on installs that predate it; it has a
-documented fallback (the derived origin above), so it needs no migration. Saved configurations
-carry their own `origin` for the same reason a layout does — the grid blob is
-meaningless without the anchor it was painted against — and a restore translates
-furniture by the difference between that anchor and the live device's. One saved
-before the field existed falls back to the derived anchor, which is what it
-really used.
+`room_layout.origin` and `calibration.corners` are both optional and both absent
+on installs that predate them; each has a documented fallback (the derived
+origin above, and no walked-quad outline), so neither needs a migration. Saved
+configurations carry their own `origin` for the same reason a layout does — the
+grid blob is meaningless without the anchor it was painted against — and a
+restore translates furniture by the difference between that anchor and the live
+device's. One saved before the field existed falls back to the derived anchor,
+which is what it really used.
 
 Saved configurations are stored separately in `EPPGridStore.configurations`
 using a matching shape:

@@ -49,6 +49,7 @@ import {
 import { CELL_COLOR_ROOM, cellBackgroundCss } from "./lib/heatmap.js";
 import { getHelpUrl, type PanelTab } from "./lib/help-url.js";
 import { integrationPageLink } from "./lib/integration-page.js";
+import { applyPerspective } from "./lib/perspective.js";
 import {
 	autoDetectionRange,
 	boundsToRoomMm,
@@ -105,6 +106,7 @@ import type {
 	DeviceInfo,
 	RawTarget,
 	Target,
+	WizardCorner,
 } from "./types.js";
 import { renderSelect } from "./ui/select.js";
 import { tokens } from "./ui/tokens.js";
@@ -1113,6 +1115,9 @@ export class EPPGridPanel extends LitElement {
 	// Grid-cell anchor: where calibration-space (0,0) — the walked
 	// rectangle's front-left corner — falls on the fixed 20x20 canvas.
 	@state() _origin: GridOrigin = ORIGIN_UNSET;
+	// The 4 wizard corners the perspective was solved from, display-only
+	// (drawing the walked quad on the grid); null when never saved.
+	@state() _calibrationCorners: WizardCorner[] | null = null;
 
 	// Device session + target subscriptions (delegated to _deviceCtrl)
 
@@ -1836,6 +1841,7 @@ export class EPPGridPanel extends LitElement {
 		this._perspective = parsed.calibration.perspective;
 		this._roomWidth = parsed.calibration.roomWidth;
 		this._roomDepth = parsed.calibration.roomDepth;
+		this._calibrationCorners = parsed.calibration.corners;
 
 		// Apply layout
 		this._furniture = parsed.furniture;
@@ -3165,7 +3171,7 @@ export class EPPGridPanel extends LitElement {
 		// currentTarget is only valid during synchronous dispatch — capture it
 		// before the first await.
 		const wizard = e.currentTarget as EppWizard;
-		const { perspective, roomWidth, roomDepth } = e.detail;
+		const { perspective, roomWidth, roomDepth, corners } = e.detail;
 		try {
 			await this.hass.callWS({
 				type: "eppgrid/set_setup",
@@ -3173,6 +3179,7 @@ export class EPPGridPanel extends LitElement {
 				perspective,
 				room_width: roomWidth,
 				room_depth: roomDepth,
+				corners,
 			});
 		} catch (err) {
 			console.error("Failed to save calibration", err);
@@ -3182,6 +3189,7 @@ export class EPPGridPanel extends LitElement {
 		this._perspective = perspective;
 		this._roomWidth = roomWidth;
 		this._roomDepth = roomDepth;
+		this._calibrationCorners = corners;
 		this._initGridFromRoom();
 		// Furniture is anchored to the old room dimensions/footprint; clear it
 		// so the user re-places it under the new calibration.
@@ -3203,6 +3211,7 @@ export class EPPGridPanel extends LitElement {
 		this._roomWidth = 0;
 		this._roomDepth = 0;
 		this._origin = ORIGIN_UNSET;
+		this._calibrationCorners = null;
 		this._grid = new Uint8Array(GRID_CELL_COUNT);
 		this._zoneConfigs = INITIAL_ZONE_SLOTS;
 		this._furniture = [];
@@ -3899,6 +3908,38 @@ export class EPPGridPanel extends LitElement {
 		);
 	}
 
+	/**
+	 * The 4 walked corners in calibration-space mm (perspective already
+	 * applied), for `<epp-grid>`'s walked-quad outline. Corners are stored in
+	 * sensor space (what the wizard captured); the transform has to be
+	 * applied here rather than once at save time because it's a display
+	 * concern, not calibration data.
+	 */
+	// Memoised against its two inputs: the editor re-renders on every radar
+	// frame, and a fresh array each time would also mark epp-grid's `walkedQuad`
+	// property as changed on every one of those renders.
+	private _walkedQuadCache: { x: number; y: number }[] | null = null;
+	private _walkedQuadPerspective: number[] | null = null;
+	private _walkedQuadCorners: WizardCorner[] | null = null;
+
+	private _walkedQuadPoints(): { x: number; y: number }[] | null {
+		const perspective = this._perspective;
+		const corners = this._calibrationCorners;
+		if (!perspective || !corners) return null;
+		if (
+			this._walkedQuadPerspective === perspective &&
+			this._walkedQuadCorners === corners
+		) {
+			return this._walkedQuadCache;
+		}
+		this._walkedQuadPerspective = perspective;
+		this._walkedQuadCorners = corners;
+		this._walkedQuadCache = corners.map((c) =>
+			applyPerspective(perspective, c.raw_x, c.raw_y),
+		);
+		return this._walkedQuadCache;
+	}
+
 	private _renderSettings(statusBanner: unknown = nothing) {
 		// DeviceInfo extends DeviceCapabilities, so the device entry is the
 		// capability set. Undefined while devices are still loading, which
@@ -4021,6 +4062,7 @@ export class EPPGridPanel extends LitElement {
                 .zoneConfigs=${this._namedZones()}
                 .targets=${editorTargets}
                 .origin=${this._origin}
+                .walkedQuad=${this._walkedQuadPoints()}
                 .perspective=${this._perspective}
                 .furniture=${this._furniture}
                 .selectedFurnitureId=${this._selectedFurnitureId}

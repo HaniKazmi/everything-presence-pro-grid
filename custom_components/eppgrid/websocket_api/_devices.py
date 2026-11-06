@@ -273,6 +273,16 @@ def websocket_get_config(
 # -- set_setup (perspective calibration) --
 
 
+_CORNER_SCHEMA = vol.Schema(
+    {
+        vol.Required("raw_x"): FINITE_FLOAT_SCHEMA,
+        vol.Required("raw_y"): FINITE_FLOAT_SCHEMA,
+        vol.Optional("offset_side", default=0): FINITE_FLOAT_SCHEMA,
+        vol.Optional("offset_fb", default=0): FINITE_FLOAT_SCHEMA,
+    }
+)
+
+
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "eppgrid/set_setup",
@@ -286,6 +296,14 @@ def websocket_get_config(
         # persisted before the firmware push silently no-ops them.
         vol.Required("room_width"): finite_float(min=0, max=50_000),
         vol.Required("room_depth"): finite_float(min=0, max=50_000),
+        # The 4 raw wizard corner captures the perspective was solved from —
+        # sensor-space mm plus the unreachable-corner wall offsets, in wizard
+        # order (front-left, front-right, back-right, back-left). Optional and
+        # write-only-adjacent: display use only (drawing the walked quad on the
+        # grid so the wizard can show how far a painted extension has
+        # strayed from the measured area) — never fed back into the
+        # homography. Omitted on delete (msg["room_width"] == 0).
+        vol.Optional("corners"): vol.All([_CORNER_SCHEMA], vol.Length(min=4, max=4)),
     }
 )
 @websocket_api.require_admin
@@ -302,11 +320,14 @@ async def websocket_set_setup(
         return
     mac = msg["mac"]
     device_config = manager.store.devices.setdefault(mac, {})
-    device_config["calibration"] = {
+    calibration: dict[str, Any] = {
         "perspective": msg["perspective"],
         "room_width": msg["room_width"],
         "room_depth": msg["room_depth"],
     }
+    if "corners" in msg:
+        calibration["corners"] = msg["corners"]
+    device_config["calibration"] = calibration
     # Clear room layout (including its origin) when calibration changes
     device_config.pop("room_layout", None)
     # Store zone_presence flag — true on calibration, false on delete
@@ -361,18 +382,20 @@ def _strict_int(value: Any) -> int:
         # 300mm cells (not mm) — the smallest unit an origin can ever
         # meaningfully take, since every painted cell sits on that grid.
         #
-        # The bound is deliberately loose. The panel's auto-recentre
-        # (recentreGrid) adds its shift to the PREVIOUS origin, so repeatedly
-        # extending a room toward one wall and applying accumulates. Nor is
-        # that accumulation bounded on its own: it self-limits only while the
-        # room GROWS, and a room repainted flush against one edge and trimmed
-        # on the other keeps a full margin to shift into forever. The panel
-        # therefore clamps recentreGrid's output to these same numbers, so a
-        # well-behaved client cannot reach the bound at all -- what remains
-        # here is the backstop against junk, not the enforcement. (It matters
-        # that the clamp lives in the panel: a rejection here lands with the
-        # offending origin already committed to panel state, where no retry
-        # clears it.)
+        # The bound is deliberately loose. An earlier, tighter one
+        # (+-(GRID_COLS-1)) assumed a room could be shifted at most one
+        # grid-width off its default centred position; that is wrong,
+        # because the panel's auto-recentre (recentreGrid) adds its shift to
+        # the PREVIOUS origin, so repeatedly extending a room toward one
+        # wall and applying accumulates. Nor is that accumulation bounded on
+        # its own: it self-limits only while the room GROWS, and a room
+        # repainted flush against one edge and trimmed on the other keeps a
+        # full margin to shift into forever. The panel therefore clamps
+        # recentreGrid's output to these same numbers, so a well-behaved
+        # client cannot reach the bound at all -- what remains here is the
+        # backstop against junk, not the enforcement. (It matters that the
+        # clamp lives in the panel: a rejection here lands with the offending
+        # origin already committed to panel state, where no retry clears it.)
         #
         # Omitted by callers that do not specify it; the connection layer
         # falls back to the room_width-derived value when no origin is stored.

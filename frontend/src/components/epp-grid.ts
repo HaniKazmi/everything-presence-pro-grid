@@ -70,6 +70,15 @@ export class EppGrid extends LitElement {
 	@property({ attribute: false }) targets: Target[] = [];
 	/** Grid-cell anchor: where calibration-space (0,0) falls on the canvas. */
 	@property({ attribute: false }) origin: GridOrigin = ORIGIN_UNSET;
+	/**
+	 * The 4 wizard corners (calibration-space mm, already perspective-applied),
+	 * drawn as a faint dashed outline so extrapolation past the measured area
+	 * is visible rather than invisible. null hides it — the live view leaves
+	 * this unset; only the editor passes it.
+	 */
+	@property({ attribute: false }) walkedQuad:
+		| { x: number; y: number }[]
+		| null = null;
 	@property({ attribute: false }) perspective: number[] | null = null;
 	@property({ attribute: false }) furniture: FurnitureItem[] = [];
 	@property({ attribute: false }) selectedFurnitureId: string | null = null;
@@ -559,6 +568,18 @@ export class EppGrid extends LitElement {
 			overflow: visible;
 		}
 
+		.walked-quad {
+			position: absolute;
+			inset: 0;
+			/* Same intrinsic-ratio sizing as .trail: fill both axes so the
+			   viewBox stays aligned with the grid on non-square rooms. */
+			width: 100%;
+			height: 100%;
+			overflow: visible;
+			pointer-events: none;
+			z-index: 12;
+		}
+
 		.grid-dimensions {
 			text-align: center;
 			font-size: 12px;
@@ -675,6 +696,7 @@ export class EppGrid extends LitElement {
 				>
 					${this._renderVisibleCells(scan.status, minCol, maxCol, minRow, maxRow, cellPx, scan.rawBounds)}
 				</div>
+				${this._renderWalkedQuad(minCol, minRow, visCols, visRows)}
 				${this._renderFurnitureOverlay(cellPx, gapPx, minCol, minRow, visCols, visRows)}
 				${this._renderTargetDots(minCol, maxCol, minRow, maxRow, visCols, visRows)}
 				${this._renderHeatmap(cellPx, minCol, minRow, visCols, visRows)}
@@ -1271,6 +1293,51 @@ export class EppGrid extends LitElement {
 			fill="none" stroke="rgba(3,169,244,0.7)" stroke-width="0.6"
 			stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"
 		/>`;
+	}
+
+	/**
+	 * Faint dashed outline of the 4 walked wizard corners — the rectangle the
+	 * perspective was actually solved from. A homography is exact at its
+	 * measured points and degrades away from them; this makes that
+	 * extrapolation distance visible instead of invisible once the room
+	 * extends past it. Editor-only (see `walkedQuad`'s doc comment).
+	 */
+	private _renderWalkedQuad(
+		minCol: number,
+		minRow: number,
+		visCols: number,
+		visRows: number,
+	) {
+		if (this.walkedQuad?.length !== 4) return nothing;
+		const coords = this.walkedQuad
+			.map((p) => {
+				const { x: xPct, y: yPct } = this._mmToWindowPct(
+					p.x,
+					p.y,
+					minCol,
+					minRow,
+					visCols,
+					visRows,
+				);
+				// All 4 corners or none. The outline is unclipped (the svg has
+				// to overflow so a corner sitting on the boundary isn't shaved),
+				// so a corner outside the render window would draw over the
+				// surrounding editor chrome rather than being cropped — which
+				// happens whenever the room is erased back smaller than the
+				// rectangle that was walked. Dropping the whole outline is the
+				// honest answer: a partial one reads as a broken room.
+				if (xPct < 0 || xPct > 100 || yPct < 0 || yPct > 100) return null;
+				return `${xPct},${yPct}`;
+			})
+			.filter((c): c is string => c !== null);
+		if (coords.length < 4) return nothing;
+		return html`<svg class="walked-quad" viewBox="0 0 100 100" preserveAspectRatio="none">
+			<polygon
+				points="${coords.join(" ")}"
+				fill="none" stroke="var(--secondary-text-color, #757575)" stroke-width="0.4"
+				stroke-dasharray="1.6 1.2" vector-effect="non-scaling-stroke"
+			/>
+		</svg>`;
 	}
 
 	private _renderGridDimensions(

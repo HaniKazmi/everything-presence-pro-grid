@@ -1179,6 +1179,67 @@ describe("epp-grid darkness (sensor FOV)", () => {
 		expect(style).toContain("rgba(0,0,0,0.13)"); // still hatched
 	});
 
+	it("draws the walked-quad outline when all four corners are in view", async () => {
+		const init = initGridFromRoom(3000, 4000);
+		const el = createGrid({
+			grid: init.grid,
+			origin: init.origin,
+			perspective: [1, 0, 1500, 0, 1, 0, 0, 0],
+			walkedQuad: [
+				{ x: 0, y: 0 },
+				{ x: 2700, y: 0 },
+				{ x: 2700, y: 3900 },
+				{ x: 0, y: 3900 },
+			],
+		});
+		document.body.appendChild(el);
+		await el.updateComplete;
+		const poly = el.shadowRoot!.querySelector(".walked-quad polygon");
+		expect(poly).not.toBeNull();
+		expect(poly!.getAttribute("points")!.split(" ")).toHaveLength(4);
+		document.body.removeChild(el);
+	});
+
+	it("drops the whole outline when a corner falls outside the render window", async () => {
+		// The svg is unclipped, so a corner outside the window would paint over
+		// the editor chrome around the grid. This happens for real: erase the
+		// room back smaller than the rectangle that was walked and the window
+		// shrinks while the quad stays put.
+		const init = initGridFromRoom(3000, 4000);
+		const el = createGrid({
+			grid: init.grid,
+			origin: init.origin,
+			perspective: [1, 0, 1500, 0, 1, 0, 0, 0],
+			walkedQuad: [
+				{ x: -3000, y: 0 }, // well left of the padded window
+				{ x: 2700, y: 0 },
+				{ x: 2700, y: 3900 },
+				{ x: 0, y: 3900 },
+			],
+		});
+		document.body.appendChild(el);
+		await el.updateComplete;
+		expect(el.shadowRoot!.querySelector(".walked-quad")).toBeNull();
+		document.body.removeChild(el);
+	});
+
+	it("renders no outline for a malformed quad", async () => {
+		const init = initGridFromRoom(3000, 4000);
+		const el = createGrid({
+			grid: init.grid,
+			origin: init.origin,
+			perspective: [1, 0, 1500, 0, 1, 0, 0, 0],
+			walkedQuad: [
+				{ x: 0, y: 0 },
+				{ x: 2700, y: 0 },
+			],
+		});
+		document.body.appendChild(el);
+		await el.updateComplete;
+		expect(el.shadowRoot!.querySelector(".walked-quad")).toBeNull();
+		document.body.removeChild(el);
+	});
+
 	it("emits cell-paint for beyond-max-range cells (room can extend past Max distance)", async () => {
 		const perspective = [1, 0, 1500, 0, 1, 0, 0, 0];
 		const el = createGrid({

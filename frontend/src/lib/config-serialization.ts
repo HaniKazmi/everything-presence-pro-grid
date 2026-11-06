@@ -1,3 +1,4 @@
+import type { WizardCorner } from "../types.js";
 import type { FurnitureItem } from "./furniture.js";
 import {
 	clampTextSizeMm,
@@ -88,6 +89,10 @@ export interface ParsedCalibration {
 	perspective: number[] | null;
 	roomWidth: number;
 	roomDepth: number;
+	/** The 4 wizard corners the perspective was solved from, display-only
+	 *  (drawing the walked quad on the grid); null if never saved (a
+	 *  calibration from before this field existed) or invalid. */
+	corners: WizardCorner[] | null;
 }
 
 /**
@@ -134,6 +139,34 @@ export interface ParsedConfig {
 	settings: ParsedSettings;
 }
 
+/** Strict finite-number guard — no string coercion (cf. `toFiniteNumber`). */
+function isFiniteNumber(v: unknown): v is number {
+	return typeof v === "number" && Number.isFinite(v);
+}
+
+/** Validate a stored `corners` blob: exactly 4 well-shaped wizard corners. */
+function parseCorners(raw: unknown): WizardCorner[] | null {
+	if (!Array.isArray(raw) || raw.length !== 4) return null;
+	const corners: WizardCorner[] = [];
+	for (const c of raw) {
+		if (
+			!c ||
+			typeof c !== "object" ||
+			!isFiniteNumber(c.raw_x) ||
+			!isFiniteNumber(c.raw_y)
+		) {
+			return null;
+		}
+		corners.push({
+			raw_x: c.raw_x,
+			raw_y: c.raw_y,
+			offset_side: isFiniteNumber(c.offset_side) ? c.offset_side : 0,
+			offset_fb: isFiniteNumber(c.offset_fb) ? c.offset_fb : 0,
+		});
+	}
+	return corners;
+}
+
 /**
  * Parse calibration from raw config object.
  *
@@ -146,16 +179,17 @@ export function parseCalibration(config: any): ParsedCalibration {
 	const valid =
 		Array.isArray(persp) &&
 		persp.length === 8 &&
-		persp.every((c) => typeof c === "number" && Number.isFinite(c)) &&
+		persp.every(isFiniteNumber) &&
 		persp.some((c) => Math.abs(c) > 1e-9);
 	if (valid && cal.room_width > 0) {
 		return {
 			perspective: persp,
 			roomWidth: cal.room_width || 0,
 			roomDepth: cal.room_depth || 0,
+			corners: parseCorners(cal.corners),
 		};
 	}
-	return { perspective: null, roomWidth: 0, roomDepth: 0 };
+	return { perspective: null, roomWidth: 0, roomDepth: 0, corners: null };
 }
 
 /**

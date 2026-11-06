@@ -690,7 +690,11 @@ compose `<epp-grid>` with the appropriate sidebars.
 
 **View / sub-view components:**
 
-- `<epp-wizard>` — calibration flow (guide, 4-corner capture, perspective solve)
+- `<epp-wizard>` — calibration flow (guide, 4-corner capture, perspective
+    solve). The four walked points are saved alongside the solved matrix and
+    drawn back on the grid as a dashed outline: a homography is exact only at
+    its measured points, so the outline shows how far the painted room has been
+    extrapolated beyond what was actually measured
 - `<epp-flasher-view>` — USB flash + WiFi provisioning UI
 - `<epp-settings-view>` — accordion panels for detection ranges, reporting, env
     offsets, LED/relay control, log levels, entity toggles
@@ -700,7 +704,9 @@ compose `<epp-grid>` with the appropriate sidebars.
     cell per non-zero grid cell, coloured via the fixed `heatCellColor` ramp,
     plus live per-target movement-trail polylines (`trails`, frontend-only,
     ephemeral — the last ~60 positions per target slot, unrelated to the
-    firmware-persisted heatmap data)
+    firmware-persisted heatmap data), and the dashed `walkedQuad` outline of the
+    four calibration points — editor-only, passed explicitly by `_renderEditor`
+    rather than derived
 - `<epp-live-sidebar>` — presence/zone/environment sensor display
 - `<epp-zone-sidebar>` — zone list, type controls, add/remove
 - `<epp-overlay-sidebar>` — entry-point / interference / suppress paint controls

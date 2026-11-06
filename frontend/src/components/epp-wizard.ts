@@ -307,6 +307,7 @@ export class EppWizard extends LitElement {
 					perspective: this._perspective,
 					roomWidth: this._wizardRoomWidth,
 					roomDepth: this._wizardRoomDepth,
+					corners: this._wizardCorners as WizardCorner[],
 				},
 				bubbles: true,
 				composed: true,
