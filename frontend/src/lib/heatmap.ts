@@ -13,16 +13,67 @@ import type { ZoneConfig } from "./zone-defaults.js";
  */
 export const CELL_COLOR_OUTSIDE = "var(--secondary-background-color, #e0e0e0)";
 export const CELL_COLOR_ROOM = "var(--card-background-color, #fff)";
-export const CELL_BG_OUT_OF_RANGE =
-	"repeating-linear-gradient(45deg, transparent, transparent 3px, rgba(0,0,0,0.13) 3px, rgba(0,0,0,0.13) 4px), repeating-linear-gradient(-45deg, transparent, transparent 3px, rgba(0,0,0,0.13) 3px, rgba(0,0,0,0.13) 4px), #c8c8c8";
+/** Flat grey backdrop for out-of-cone padding OUTSIDE the room. */
+export const CELL_COLOR_OUT_OF_RANGE = "#c8c8c8";
+
+/** The bare cross-hatch layers, sans backdrop, shared by every hatched state. */
+const CROSS_HATCH =
+	"repeating-linear-gradient(45deg, transparent, transparent 3px, rgba(0,0,0,0.13) 3px, rgba(0,0,0,0.13) 4px), repeating-linear-gradient(-45deg, transparent, transparent 3px, rgba(0,0,0,0.13) 3px, rgba(0,0,0,0.13) 4px)";
+
+/** Percent of the cell's own colour kept under the out-of-cone grey wash. */
+const OUT_OF_CONE_WASH_PCT = 62;
+
 /**
- * Decoration for cells inside the 120° cone but beyond the user's configured
- * max detection range.  Same cross-hatch pattern as CELL_BG_OUT_OF_RANGE, but
- * on the inside-room white background — reads as "same visual language, lesser
- * constraint (reachable physically, limited by config)".
+ * How far out of the sensor's reach a cell is, as the grid draws it:
+ * - `none` — reachable, or an unhatched fill (the overview wash, a floor plan).
+ * - `range` — inside the cone, past the configured Max distance. Fixable.
+ * - `cone` — outside the 120° cone. Permanent short of remounting the sensor,
+ *   so it reads heavier: the same hatch over a grey-washed base.
  */
-export const CELL_BG_BEYOND_MAX_RANGE =
-	"repeating-linear-gradient(45deg, transparent, transparent 3px, rgba(0,0,0,0.13) 3px, rgba(0,0,0,0.13) 4px), repeating-linear-gradient(-45deg, transparent, transparent 3px, rgba(0,0,0,0.13) 3px, rgba(0,0,0,0.13) 4px), #fff";
+export type CellHatch = "none" | "range" | "cone";
+
+/**
+ * The complete background for one grid cell, as a CSS declaration fragment.
+ *
+ * The hatch always sits over the cell's OWN colour. Since the room became
+ * extendable, an out-of-reach cell can be one the user deliberately painted
+ * and can belong to a named zone — hatching onto a fixed backdrop would erase
+ * the zone colour and make a freshly painted room cell look identical to the
+ * padding it replaced. The hatch is the decoration; the colour is the data.
+ *
+ * Always emits BOTH longhands, `background-image: none` included, so callers
+ * cannot produce a half-set background and no ordering between call sites can
+ * leave a stale hatch behind. Longhands rather than the `background` shorthand
+ * because the base is frequently a `var()` or `color-mix()`, and a shorthand
+ * mixing those with gradient layers is dropped wholesale by jsdom's CSS
+ * parser — the cells would render with no background at all under test while
+ * looking correct in a browser.
+ *
+ * An overlay stripe is a LAYER here rather than a declaration of its own for
+ * exactly the same reason the longhands are unconditional: appending a second
+ * `background-image` after this one silently wins the cascade and erases the
+ * hatch, which leaves a beyond-max-range overlay cell — whose only marker IS
+ * the hatch — pixel-identical to a fully covered one. Stripe first so it sits
+ * on top; both patterns are mostly transparent, so they read together.
+ *
+ * @param base The cell's own fill (from `getCellColor`).
+ * @param hatch Which unreachable decoration to lay over it.
+ * @param stripe Overlay stripe gradient(s), or "" for none.
+ */
+export function cellBackgroundCss(
+	base: string,
+	hatch: CellHatch = "none",
+	stripe = "",
+): string {
+	const color =
+		hatch === "cone"
+			? `color-mix(in srgb, ${base} ${OUT_OF_CONE_WASH_PCT}%, #808080)`
+			: base;
+	const layers = [stripe, hatch === "none" ? "" : CROSS_HATCH].filter(Boolean);
+	return `background-color: ${color}; background-image: ${
+		layers.length > 0 ? layers.join(", ") : "none"
+	};`;
+}
 
 /**
  * Fraction (percent) of neutral grey mixed into the room colour for the faded

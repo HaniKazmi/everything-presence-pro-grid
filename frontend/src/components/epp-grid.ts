@@ -24,10 +24,12 @@ import {
 	getRawRoomBounds,
 	MAX_RANGE,
 	ORIGIN_UNSET,
+	padRoomBounds,
 } from "../lib/grid.js";
 import {
-	CELL_BG_BEYOND_MAX_RANGE,
-	CELL_BG_OUT_OF_RANGE,
+	CELL_COLOR_OUT_OF_RANGE,
+	type CellHatch,
+	cellBackgroundCss,
 	fadedRoomColor,
 	getCellColor,
 	heatCellColor,
@@ -38,7 +40,6 @@ import {
 	classifyCellInSensor,
 	computeSensorFov,
 	getGridRoomMetrics,
-	getVisibleRoomBounds,
 	type SensorFov,
 } from "../lib/room-geometry.js";
 import type { SidebarTab } from "../lib/view-hash.js";
@@ -51,10 +52,16 @@ import { defaultLocalize, type LocalizeFn } from "../localize.js";
 // Cell decorations for painted overlays. Pitch (6px entry, 5px the others)
 // preserved from the original hand-written gradients; the gradient itself is
 // shared with the overlay-sidebar swatches via overlayStripeGradient.
-const OVERLAY_STRIPE_CSS: Record<number, string> = {
-	[CELL_OVERLAY_ENTRY]: `background-image: ${overlayStripeGradient(CELL_OVERLAY_ENTRY, 6)};`,
-	[CELL_OVERLAY_INTERFERENCE]: `background-image: ${overlayStripeGradient(CELL_OVERLAY_INTERFERENCE, 5)};`,
-	[CELL_OVERLAY_SUPPRESS]: `background-image: ${overlayStripeGradient(CELL_OVERLAY_SUPPRESS, 5)};`,
+// Bare gradients, not declarations: they are handed to cellBackgroundCss as a
+// background-image LAYER, since a second background-image declaration would
+// override the unreachable hatch instead of stacking with it.
+const OVERLAY_STRIPE_GRADIENT: Record<number, string> = {
+	[CELL_OVERLAY_ENTRY]: overlayStripeGradient(CELL_OVERLAY_ENTRY, 6),
+	[CELL_OVERLAY_INTERFERENCE]: overlayStripeGradient(
+		CELL_OVERLAY_INTERFERENCE,
+		5,
+	),
+	[CELL_OVERLAY_SUPPRESS]: overlayStripeGradient(CELL_OVERLAY_SUPPRESS, 5),
 };
 
 export class EppGrid extends LitElement {
@@ -749,6 +756,12 @@ export class EppGrid extends LitElement {
 				);
 			}
 		}
+		// The room's physical bounding rectangle (unpadded). fadeUncovered
+		// keys the wash on this so out-of-coverage cells that lost their room
+		// bit but sit inside the rectangle still read as room. The render
+		// window is the same rectangle padded by a cell, so derive it here
+		// rather than paying for a second full-grid scan.
+		const rawBounds = getRawRoomBounds(this.grid);
 		this._scanCache = {
 			grid: this.grid,
 			fov,
@@ -757,16 +770,8 @@ export class EppGrid extends LitElement {
 			maxRangeMm: this.maxRangeMm,
 			showDimensions: this.showDimensions,
 			status,
-			bounds: getVisibleRoomBounds(
-				this.grid,
-				fov,
-				this.origin,
-				this.maxRangeMm,
-			),
-			// The room's physical bounding rectangle (unpadded). fadeUncovered
-			// keys the wash on this so out-of-coverage cells that lost their room
-			// bit but sit inside the rectangle still read as room.
-			rawBounds: getRawRoomBounds(this.grid),
+			bounds: padRoomBounds(rawBounds),
+			rawBounds,
 			// Only the dimensions caption consumes metrics; skip the extra grid
 			// scan when it's hidden (e.g. the overview card).
 			metrics: this.showDimensions
@@ -828,24 +833,29 @@ export class EppGrid extends LitElement {
 				const inRange = cellStatus === "in_range";
 				const inside = cellIsInside(cellVal);
 				const inRoom = inRoomRect(c, r);
-				let bg: string;
-				if (inRange) {
-					bg = cellBg(cellVal);
-				} else if (this.fadeUncovered) {
-					// Overview: out-of-coverage cells inside the room rectangle (out of
-					// cone / beyond max range) fade to a wash of the room colour so the
-					// room reads as a clean rectangle; cells beyond the rectangle keep
-					// the plain outside colour.
-					bg = inRoom ? faded : cellBg(cellVal);
-				} else if (cellStatus === "beyond_max_range" && inside) {
-					// Only inside-room cells get the hatch-on-white "configured out"
-					// decoration; outside-room padding rendered as plain outside so
-					// it doesn't read as an inside-room cell limited by config.
-					bg = CELL_BG_BEYOND_MAX_RANGE;
-				} else if (cellStatus === "beyond_max_range") {
-					bg = cellBg(cellVal);
-				} else {
-					bg = CELL_BG_OUT_OF_RANGE;
+				// Default: the cell's own colour, undecorated. That already covers
+				// in-range cells AND outside-room padding, so only genuinely
+				// unreachable cells need to override it below.
+				let fill = cellBg(cellVal);
+				let hatch: CellHatch = "none";
+				if (!inRange) {
+					if (this.fadeUncovered) {
+						// Overview: out-of-coverage cells inside the room rectangle fade
+						// to a wash of the room colour so the room reads as a clean
+						// rectangle; cells beyond the rectangle keep the plain outside
+						// colour (i.e. the default above).
+						if (inRoom) fill = faded;
+					} else if (inside) {
+						// Painted room cells keep their colour and take the hatch — see
+						// cellBackgroundCss for why the colour has to survive.
+						hatch = cellStatus === "beyond_max_range" ? "range" : "cone";
+					} else if (cellStatus === "out_of_cone") {
+						// Out-of-cone padding gets the flat grey hatch. Beyond-max-range
+						// padding deliberately does not: it would read as an inside-room
+						// cell limited by config.
+						fill = CELL_COLOR_OUT_OF_RANGE;
+						hatch = "range";
+					}
 				}
 				// A floor plan replaces the flat room fill in clean (plain) mode:
 				// make in-room-rectangle cells transparent so the plan (a layer
@@ -853,11 +863,25 @@ export class EppGrid extends LitElement {
 				// room colour. Out-of-rectangle cells keep their outside shading; the
 				// plan layer is clipped to the same rectangle.
 				if (planActive && plain && inRoom) {
-					bg = "transparent";
+					fill = "transparent";
+					hatch = "none";
 				}
+				// Reach is deliberately NOT a condition — an entry-point or
+				// interference overlay painted on an out-of-reach cell is
+				// still real, saved state, and hiding its stripe would make
+				// it un-editable in place.
+				const stripe =
+					!plain && showOverlays && inside
+						? (OVERLAY_STRIPE_GRADIENT[cellOverlay(cellVal)] ?? "")
+						: "";
+				const bg = cellBackgroundCss(fill, hatch, stripe);
 				let occupancyStyle = "";
 				// Plain mode drops the occupancy glow (a detection-zone cue).
-				if (!plain && inRange && inside) {
+				// Reach is deliberately NOT a condition: a zone can span reachable
+				// and unreachable cells, and lighting only half of it when the zone
+				// triggers reads as a rendering fault rather than as coverage info
+				// (which the hatch already carries).
+				if (!plain && inside) {
 					const zoneId = cellZone(cellVal);
 					if (occupancy[zoneId]) {
 						const namedColor =
@@ -867,14 +891,14 @@ export class EppGrid extends LitElement {
 						occupancyStyle = `position: relative; z-index: 1; box-shadow: 0 0 8px 1px color-mix(in srgb, ${zoneColor} 60%, ${mixBase});`;
 					}
 				}
-				const overlayMarker =
-					!plain && showOverlays && inRange && inside
-						? (OVERLAY_STRIPE_CSS[cellOverlay(cellVal)] ?? "")
-						: "";
-				// Paint handlers only exist in the editor AND on paintable cells —
-				// the live grid is a passive display (hover there used to dispatch
-				// cell-paint events nothing listened to).
-				const paintable = this.editable && inRange;
+				// Paint handlers exist on every cell in the editor — including cells
+				// out of the sensor's reach (out of the 120° cone or beyond the
+				// configured max range). A room can extend past what the sensor can
+				// currently see; the cross-hatch stays as a decoration explaining why
+				// nothing will be detected there, not a restriction on what can be
+				// painted. The live grid stays a passive display (hover there
+				// used to dispatch cell-paint events nothing listened to).
+				const paintable = this.editable;
 				// Cells stay <div>s deliberately: they form a pointer-driven
 				// painting surface (no discrete click semantics), and 400 focusable
 				// buttons would wreck both keyboard navigation and render cost.
@@ -882,7 +906,7 @@ export class EppGrid extends LitElement {
 					<div
 						class="cell"
 						data-idx="${idx}"
-						style="background: ${bg}; width: ${cellPx}px; height: ${cellPx}px; ${occupancyStyle} ${overlayMarker}"
+						style="${bg} width: ${cellPx}px; height: ${cellPx}px; ${occupancyStyle}"
 						@pointerdown=${
 							paintable
 								? (e: PointerEvent) => this._onCellPointerDown(idx, e)

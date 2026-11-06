@@ -1,10 +1,8 @@
 import {
 	cellCenterMm,
 	cellIsInside,
-	GRID_CELL_COUNT,
 	GRID_CELL_MM,
 	GRID_COLS,
-	GRID_ROWS,
 	type GridOrigin,
 	getRawRoomBounds,
 	MAX_RANGE,
@@ -123,75 +121,9 @@ export function isCellInSensorRange(
 }
 
 /**
- * Single scan over the grid's visible cells: inside cells that are not
- * out-of-cone (cells beyond the configured max range still count — they get
- * a "beyond-max-range" decoration but must not collapse anything).
- *
- * Returns the UNPADDED cell bounds (minCol > maxCol when nothing is
- * visible). The optional `onVisibleCell` callback fires once per visible
- * cell so callers (e.g. `getGridRoomMetrics`'s furthest-distance fold) can
- * piggyback per-cell work onto the same pass instead of re-classifying
- * every cell in a second loop.
- */
-export function visibleCellBounds(
-	grid: Uint8Array,
-	fov: SensorFov | null,
-	origin: GridOrigin,
-	maxRangeMm: number,
-	onVisibleCell?: (col: number, row: number) => void,
-): { minCol: number; maxCol: number; minRow: number; maxRow: number } {
-	let minCol = GRID_COLS;
-	let maxCol = 0;
-	let minRow = GRID_ROWS;
-	let maxRow = 0;
-	for (let i = 0; i < GRID_CELL_COUNT; i++) {
-		if (!cellIsInside(grid[i])) continue;
-		const col = i % GRID_COLS;
-		const row = Math.floor(i / GRID_COLS);
-		if (
-			classifyCellInSensor(col, row, fov, origin, maxRangeMm) === "out_of_cone"
-		)
-			continue;
-		if (col < minCol) minCol = col;
-		if (col > maxCol) maxCol = col;
-		if (row < minRow) minRow = row;
-		if (row > maxRow) maxRow = row;
-		onVisibleCell?.(col, row);
-	}
-	return { minCol, maxCol, minRow, maxRow };
-}
-
-/**
- * Room bounds (with 1-cell padding) of inside cells that the sensor could
- * physically reach — i.e. that are not out of the FOV cone.  Cells that are
- * inside but beyond the user's configured max range stay in bounds so the
- * "beyond-max-range" decoration can be drawn on them; only true blind-spot
- * cells (outside the 120° cone or past MAX_RANGE) collapse the grid.
- */
-export function getVisibleRoomBounds(
-	grid: Uint8Array,
-	fov: SensorFov | null,
-	origin: GridOrigin,
-	maxRangeMm: number,
-): { minCol: number; maxCol: number; minRow: number; maxRow: number } {
-	const bounds = visibleCellBounds(grid, fov, origin, maxRangeMm);
-	const { minCol, maxCol, minRow, maxRow } = bounds;
-	if (minCol > maxCol) return bounds;
-	return {
-		minCol: Math.max(0, minCol - 1),
-		maxCol: Math.min(GRID_COLS - 1, maxCol + 1),
-		minRow: Math.max(0, minRow - 1),
-		maxRow: Math.min(GRID_ROWS - 1, maxRow + 1),
-	};
-}
-
-/**
- * Convert cell-space bounds (e.g. from `getRoomBounds` or
- * `getVisibleRoomBounds`) to calibration-relative mm extents — the
- * coordinate space furniture positions live in. The caller chooses which
- * bounds to pass: physical room bounds vs FOV-aware visible bounds carry
- * different semantics (save-filtering vs drag-clamping) and must not be
- * conflated.
+ * Convert cell-space bounds (e.g. from `getRoomBounds` or `getRawRoomBounds`)
+ * to calibration-relative mm extents — the coordinate space furniture
+ * positions live in.
  */
 export function boundsToRoomMm(
 	bounds: { minCol: number; maxCol: number; minRow: number; maxRow: number },
@@ -251,7 +183,12 @@ export function autoDetectionRange(
 	if (roomWidth <= 0 || roomDepth <= 0) return 0;
 
 	// Compute max calibration-space distance from sensor to any room cell
-	const sensorPos = getSensorRoomPosition(perspective);
+	// within its 120° cone (cells painted behind or beside the cone are
+	// permanent blind spots and shouldn't inflate Auto max distance; distance
+	// itself is not capped at MAX_RANGE here because the static radar reaches
+	// up to 16m).
+	const fov = perspective ? computeSensorFov(perspective) : null;
+	const sensorPos = fov?.sensorPos ?? getSensorRoomPosition(perspective);
 	if (sensorPos) {
 		let maxDistMm = 0;
 		const raw = getRawRoomBounds(grid);
@@ -262,7 +199,12 @@ export function autoDetectionRange(
 				const { x: rx, y: ry } = cellCenterMm(c, r, origin);
 				const dx = rx - sensorPos.x;
 				const dy = ry - sensorPos.y;
-				const dist = Math.sqrt(dx * dx + dy * dy);
+				const distSq = dx * dx + dy * dy;
+				if (fov && distSq >= 1) {
+					const dot = dx * fov.dirX + dy * fov.dirY;
+					if (dot <= 0 || dot * dot < 0.25 * distSq) continue;
+				}
+				const dist = Math.sqrt(distSq);
 				if (dist > maxDistMm) maxDistMm = dist;
 			}
 		}
@@ -376,9 +318,12 @@ export function medianPoint(
 /**
  * Compute room dimensions and furthest point from sensor based on grid.
  *
- * When `fov` and `maxRangeMm` are supplied, only cells that are both
- * inside the room AND within the sensor's FOV/range are considered.
- * This prevents out-of-FOV (hatched) cells from inflating the metrics.
+ * widthM/depthM cover every inside-room cell, including any painted past the
+ * sensor's cone — the room's true extent. furthestM is narrower: it answers
+ * "how far do I need Max distance to reach", so it excludes out-of-cone cells
+ * (a permanent blind spot no distance setting fixes) while still counting
+ * cells that are merely beyond the *configured* max range, since that's
+ * exactly the distance the metric exists to surface.
  *
  * @param grid The grid array
  * @param origin Grid origin (calibration-space mm anchor)
@@ -395,57 +340,43 @@ export function getGridRoomMetrics(
 	fov?: SensorFov | null,
 	maxRangeMm?: number,
 ): { widthM: number; depthM: number; furthestM: number } | null {
-	// Classification only applies when both fov and maxRangeMm are supplied
-	// (matching isCellInSensorRange's callers); otherwise scan with fov=null,
-	// which classifyCellInSensor short-circuits to "in_range" for free.
-	const classifyFov = fov && maxRangeMm != null ? fov : null;
-	const classifyRange = maxRangeMm ?? 0;
-
-	// Sensor position: prefer fov (when provided), then perspective. When
-	// known up-front, the furthest-distance fold rides along the bounds scan
-	// so each cell is classified exactly once.
-	const sensorPos = fov?.sensorPos ?? getSensorRoomPosition(perspective);
-
-	let maxDistSq = 0;
-	const foldFurthest =
-		(sensorMmX: number, sensorMmY: number) => (col: number, row: number) => {
-			const { x: cellMmX, y: cellMmY } = cellCenterMm(col, row, origin);
-			const dx = cellMmX - sensorMmX;
-			const dy = cellMmY - sensorMmY;
-			const distSq = dx * dx + dy * dy;
-			if (distSq > maxDistSq) maxDistSq = distSq;
-		};
-
-	const bounds = visibleCellBounds(
-		grid,
-		classifyFov,
-		origin,
-		classifyRange,
-		sensorPos ? foldFurthest(sensorPos.x, sensorPos.y) : undefined,
-	);
+	const bounds = getRawRoomBounds(grid);
 	if (bounds.minCol > bounds.maxCol) return null;
 
 	const widthMm = (bounds.maxCol - bounds.minCol + 1) * GRID_CELL_MM;
 	const depthMm = (bounds.maxRow - bounds.minRow + 1) * GRID_CELL_MM;
 
-	if (!sensorPos) {
-		// No sensor position known — its fallback (the top-centre of the
-		// visible bounds) needs the bounds first, so fold in a second scan.
-		// fov must be null here (a SensorFov always carries sensorPos), making
-		// the re-scan classification-free.
-		//
-		// Both terms are calibration-space mm, so both go through the origin:
-		// the fold compares against `cellCenterMm`, which does the same.
-		const centreX =
-			((bounds.minCol + bounds.maxCol + 1) / 2 - origin.col) * GRID_CELL_MM;
-		const topY = (bounds.minRow - origin.row) * GRID_CELL_MM;
-		visibleCellBounds(
-			grid,
-			classifyFov,
-			origin,
-			classifyRange,
-			foldFurthest(centreX, topY),
-		);
+	// Classification only applies when both fov and maxRangeMm are supplied
+	// (matching isCellInSensorRange's callers); otherwise every inside cell
+	// participates in the furthest-distance fold.
+	const classifyFov = fov && maxRangeMm != null ? fov : null;
+	const classifyRange = maxRangeMm ?? 0;
+
+	// Sensor position: prefer fov (when provided), then perspective, falling
+	// back to the top-centre of the painted room in calibration-space mm.
+	const refPos = fov?.sensorPos ??
+		getSensorRoomPosition(perspective) ?? {
+			x: ((bounds.minCol + bounds.maxCol + 1) / 2 - origin.col) * GRID_CELL_MM,
+			y: (bounds.minRow - origin.row) * GRID_CELL_MM,
+		};
+
+	let maxDistSq = 0;
+	for (let r = bounds.minRow; r <= bounds.maxRow; r++) {
+		for (let c = bounds.minCol; c <= bounds.maxCol; c++) {
+			if (!cellIsInside(grid[r * GRID_COLS + c])) continue;
+			if (
+				classifyFov &&
+				classifyCellInSensor(c, r, classifyFov, origin, classifyRange) ===
+					"out_of_cone"
+			) {
+				continue;
+			}
+			const { x: cellMmX, y: cellMmY } = cellCenterMm(c, r, origin);
+			const dx = cellMmX - refPos.x;
+			const dy = cellMmY - refPos.y;
+			const distSq = dx * dx + dy * dy;
+			if (distSq > maxDistSq) maxDistSq = distSq;
+		}
 	}
 
 	return {

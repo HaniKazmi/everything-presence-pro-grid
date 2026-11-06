@@ -858,8 +858,11 @@ coordinates to fractional grid cell position, relative to the grid origin.
 and look-direction in room-space from the perspective transform.
 `isCellInSensorRange(col, row, fov, origin, maxRangeMm)` distinguishes cells
 outside the 120° FOV cone from cells beyond the configured max range —
-`<epp-grid>` darkens the former and cross-hatches the latter, and both block
-painting. `autoDetectionRange()` computes range from the furthest room cell.
+`<epp-grid>` darkens the former and cross-hatches the latter. Both states are
+**informational only**: every cell takes paint regardless, so a room can include
+corners the sensor cannot currently see. `autoDetectionRange()` computes range
+from the furthest room cell, so extending the room raises the Auto range on its
+own.
 
 **zone-defaults.ts** — `Zone0Config` (zone 0 settings: type + timing) and
 `ZoneConfig` (named zones: `Zone0Config` + name + color) interfaces.

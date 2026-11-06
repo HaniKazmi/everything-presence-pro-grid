@@ -79,6 +79,19 @@ function cellStyles(el: EppGrid): string[] {
 	).map((c) => (c.getAttribute("style") ?? "").toLowerCase());
 }
 
+/**
+ * Lowercased inline `style` of one specific cell by grid position. Reads the
+ * `style` ATTRIBUTE, not `style.cssText`: jsdom silently drops declarations
+ * containing `var()` or `color-mix()`, which is most of them here.
+ */
+function styleOfCell(el: EppGrid, row: number, col: number): string {
+	const cell = el.shadowRoot!.querySelector(
+		`.cell[data-idx="${row * GRID_COLS + col}"]`,
+	) as HTMLElement | null;
+	if (!cell) throw new Error(`cell (${col},${row}) not in the render window`);
+	return (cell.getAttribute("style") ?? "").toLowerCase();
+}
+
 // The cell's inline `width: Npx` is computed from cellPx in render(), so we can
 // drive the measured width/height directly (happy-dom has no layout) and read
 // it back.
@@ -973,17 +986,22 @@ describe("epp-grid furniture overlay", () => {
 	});
 });
 
-// Beyond-max-range cells use CELL_BG_BEYOND_MAX_RANGE (cross-hatch on #fff).
-// JSDOM collapses the compound gradient so only the surviving fill colour
-// reliably distinguishes it from CELL_BG_OUT_OF_RANGE (#c8c8c8) and from the
-// #cc3333 interference patterns.
-function isBeyondMaxRangeCell(c: HTMLElement): boolean {
+// An inside-room cell out of the sensor's reach keeps its OWN colour as
+// `background-color` and takes the cross-hatch as `background-image` (see
+// cellBackgroundCss). Out-of-cone additionally washes that colour toward
+// #808080 via color-mix, which is what separates the two unreachable states —
+// and both from the flat #c8c8c8 outside-room hatch.
+function isHatchedInsideCell(c: HTMLElement): boolean {
 	const bg = c.style.cssText;
 	return (
-		bg.includes("repeating-linear-gradient") &&
-		bg.includes("#fff") &&
-		!bg.includes("#cc3333")
+		bg.includes("background-image") &&
+		bg.includes("rgba(0,0,0,0.13)") &&
+		!bg.includes("#c8c8c8")
 	);
+}
+
+function isBeyondMaxRangeCell(c: HTMLElement): boolean {
+	return isHatchedInsideCell(c) && !c.style.cssText.includes("#808080");
 }
 
 describe("epp-grid darkness (sensor FOV)", () => {
@@ -1089,7 +1107,33 @@ describe("epp-grid darkness (sensor FOV)", () => {
 		document.body.removeChild(el);
 	});
 
-	it("does not emit cell-paint for beyond-max-range cells", async () => {
+	it("keeps a named zone's colour visible on an out-of-reach cell", async () => {
+		// A zone can straddle the reach boundary; the hatch is a decoration on
+		// top of the zone colour, never a replacement for it.
+		const perspective = [1, 0, 1500, 0, 1, 0, 0, 0];
+		const init = initGridFromRoom(3000, 4000);
+		const grid = new Uint8Array(init.grid);
+		grid[0 * GRID_COLS + init.origin.col] = CELL_ROOM_BIT | (1 << 1); // zone 1
+		const zoneConfigs = new Array(7).fill(null);
+		zoneConfigs[0] = { name: "Z1", color: "#ff0000", type: "default" };
+
+		const el = createGrid({
+			perspective,
+			grid,
+			origin: init.origin,
+			zoneConfigs,
+			maxRangeMm: 6000,
+		});
+		document.body.appendChild(el);
+		await el.updateComplete;
+		const style = styleOfCell(el, 0, init.origin.col);
+		document.body.removeChild(el);
+
+		expect(style).toContain("#ff0000");
+		expect(style).toContain("rgba(0,0,0,0.13)"); // still hatched
+	});
+
+	it("emits cell-paint for beyond-max-range cells (room can extend past Max distance)", async () => {
 		const perspective = [1, 0, 1500, 0, 1, 0, 0, 0];
 		const el = createGrid({
 			perspective,
@@ -1111,12 +1155,12 @@ describe("epp-grid darkness (sensor FOV)", () => {
 			new PointerEvent("pointerdown", { bubbles: true }),
 		);
 
-		expect(events.length).toBe(0);
+		expect(events.length).toBe(1);
 
 		document.body.removeChild(el);
 	});
 
-	it("does not emit cell-paint for dark cells on pointerdown", async () => {
+	it("emits cell-paint for dark (out-of-cone) cells on pointerdown (room can extend past the sensor's cone)", async () => {
 		const perspective = [1, 0, 1500, 0, 1, 0, 0, 0];
 		const el = createGrid({
 			perspective,
@@ -1138,7 +1182,7 @@ describe("epp-grid darkness (sensor FOV)", () => {
 		expect(darkCell).toBeDefined();
 		darkCell!.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
 
-		expect(events.length).toBe(0);
+		expect(events.length).toBe(1);
 
 		document.body.removeChild(el);
 	});
@@ -1276,9 +1320,14 @@ describe("epp-grid darkness (sensor FOV)", () => {
 		const styles = cellStyles(el);
 
 		expect(styles.some((s) => s.includes("#c8c8c8"))).toBe(true);
-		expect(
-			styles.some((s) => s.includes("color-mix") && s.includes("#808080")),
-		).toBe(false);
+		// Both the overview's faded fill and the editor's out-of-cone shade mix
+		// toward #808080, so the wash colour alone no longer separates them —
+		// the hatch does. With fadeUncovered off, every washed cell must still
+		// carry the cross-hatch; a washed cell WITHOUT it would be the overview
+		// fill leaking into the editor.
+		const washed = styles.filter((s) => s.includes("#808080"));
+		expect(washed.length).toBeGreaterThan(0);
+		expect(washed.every((s) => s.includes("rgba(0,0,0,0.13)"))).toBe(true);
 
 		document.body.removeChild(el);
 	});

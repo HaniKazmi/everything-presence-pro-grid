@@ -46,7 +46,7 @@ export interface PanelHost extends ReactiveControllerHost {
 		minRow: number;
 		maxRow: number;
 	} | null;
-	_getVisibleRoomBounds: () => {
+	_getRoomBounds: () => {
 		minCol: number;
 		maxCol: number;
 		minRow: number;
@@ -58,7 +58,9 @@ export interface PanelHost extends ReactiveControllerHost {
 	_roomDepth: number;
 	// Grid-cell anchor: where calibration-space (0,0) — the walked
 	// rectangle's front-left corner — falls on the fixed 20x20 canvas.
-	// See lib/grid.ts.
+	// Defaults to `defaultOrigin(_roomWidth)` when nothing has moved it yet
+	// (a fresh calibration, or an origin-less config loaded from an older
+	// install). See lib/grid.ts.
 	_origin: GridOrigin;
 	_perspective: number[] | null;
 

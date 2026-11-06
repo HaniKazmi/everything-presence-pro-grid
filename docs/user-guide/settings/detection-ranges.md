@@ -51,8 +51,11 @@ and set **Max distance** manually to cover the whole room.
 
 !!! tip
 
-    A range set by **Auto** follows the room size as you recalibrate. A manually set
-    range stays where you put it.
+    A range set by **Auto** follows the room size — both when you recalibrate and
+    when you grow the room by painting cells in the
+    [Detection zones](../detection-zones.md) editor. A manually set range stays
+    where you put it, so if you extend the room past it, the new cells stay
+    cross-hatched and report nothing until you raise **Max distance** to match.
 
 ## Target sensor (LD2450)
 

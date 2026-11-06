@@ -53,7 +53,6 @@ import {
 	boundsToRoomMm,
 	computeMaxRangeMm,
 	computeSensorFov,
-	getVisibleRoomBounds,
 	type SensorFov,
 } from "./lib/room-geometry.js";
 import {
@@ -1984,29 +1983,19 @@ export class EPPGridPanel extends LitElement {
 		return this._wizardSensorStateCache;
 	}
 
-	/** Compute the bounding box of inside-room cells (for zoom) */
-	private _getRoomBounds(): {
+	/**
+	 * Padded bounds of every inside-room cell — the render window, the zoom
+	 * extent and the drag clamp, all one rectangle. Sensor reach is not an
+	 * input: a room can be painted past the cone, and excluding those cells
+	 * would make them invisible.
+	 */
+	_getRoomBounds(): {
 		minCol: number;
 		maxCol: number;
 		minRow: number;
 		maxRow: number;
 	} {
 		return getRoomBounds(this._grid);
-	}
-
-	/** Bounds excluding out-of-FOV cells — used by the editor/controller. */
-	_getVisibleRoomBounds(): {
-		minCol: number;
-		maxCol: number;
-		minRow: number;
-		maxRow: number;
-	} {
-		return getVisibleRoomBounds(
-			this._grid,
-			this._getSensorFov(),
-			this._origin,
-			this._editorMaxRangeMm(),
-		);
 	}
 
 	/** Save the current grid and zone config to the backend */
@@ -2682,9 +2671,6 @@ export class EPPGridPanel extends LitElement {
             .showRestore=${this._showConfigurationRestore}
             .configurations=${this._getConfigurations()}
             .configurationName=${this._configurationName}
-            .perspective=${this._perspective}
-            .maxRangeMm=${this._computeMaxRangeMm()}
-            .sensorFov=${this._getSensorFov()}
             @configuration-name-change=${(e: CustomEvent<string>) => {
 							this._configurationName = e.detail;
 						}}

@@ -90,7 +90,7 @@ function mockHost(overrides: Record<string, any> = {}) {
 		hass: {
 			callWS: vi.fn().mockResolvedValue({}),
 		},
-		_getVisibleRoomBounds() {
+		_getRoomBounds() {
 			return getRoomBounds(this._grid);
 		},
 		// Zone-engine reset hooks (PanelHost contract) — spies so the wiring

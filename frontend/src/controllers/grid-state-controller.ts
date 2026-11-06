@@ -193,7 +193,7 @@ export class GridStateController implements ReactiveController {
 			return;
 		}
 		this.host._isPainting = true;
-		this.host._frozenBounds = this.host._getVisibleRoomBounds();
+		this.host._frozenBounds = this.host._getRoomBounds();
 		this.applyPaintToCell(index);
 		// pointerup ends a stroke released outside the grid; pointercancel ends
 		// one the browser takes over (touch-scroll) — without it the stroke
@@ -519,12 +519,10 @@ export class GridStateController implements ReactiveController {
 			const item = (this.host._furniture as FurnitureItem[]).find(
 				(f) => f.id === ds.id,
 			);
-			// Clamp to the FOV-aware visible bounds (not the physical room
-			// bounds) so a drag can't park furniture in hidden cells.
-			const mm = boundsToRoomMm(
-				this.host._getVisibleRoomBounds(),
-				this.host._origin,
-			);
+			// Clamp to the room's rendered bounds so a drag can't park furniture
+			// off-grid — the same rectangle the grid renders, so what you can
+			// see is exactly what you can drag into.
+			const mm = boundsToRoomMm(this.host._getRoomBounds(), this.host._origin);
 			const pos = clampFurnitureMove(
 				ds.origX,
 				ds.origY,
@@ -899,9 +897,7 @@ export class GridStateController implements ReactiveController {
 				},
 			);
 
-		// Filter furniture completely outside the room (use physical room
-		// bounds, not FOV-aware bounds, so furniture in out-of-FOV areas
-		// isn't silently dropped on save)
+		// Filter furniture completely outside the room
 		const bounds = getRoomBounds(this.host._grid);
 		let filteredFurniture = this.host._furniture as FurnitureItem[];
 		if (bounds.minCol <= bounds.maxCol && bounds.minRow <= bounds.maxRow) {

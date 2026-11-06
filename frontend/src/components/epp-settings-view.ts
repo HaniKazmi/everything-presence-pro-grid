@@ -2,9 +2,10 @@ import { css, html, LitElement, nothing } from "lit";
 import { property } from "lit/decorators.js";
 import { live } from "lit/directives/live.js";
 import { STATIC_ON_DELAY_MAX } from "../lib/config-serialization.js";
-import { type GridOrigin, ORIGIN_UNSET } from "../lib/grid.js";
+import { type GridOrigin, MAX_RANGE, ORIGIN_UNSET } from "../lib/grid.js";
 import {
 	autoDetectionRange,
+	computeSensorFov,
 	getGridRoomMetrics,
 } from "../lib/room-geometry.js";
 import {
@@ -493,6 +494,7 @@ export class EppSettingsView extends LitElement {
 		) {
 			return c;
 		}
+		const fov = this.perspective ? computeSensorFov(this.perspective) : null;
 		this._geomCache = {
 			grid: this.grid,
 			perspective: this.perspective,
@@ -506,7 +508,13 @@ export class EppSettingsView extends LitElement {
 				this.grid,
 				this.origin,
 			),
-			metrics: getGridRoomMetrics(this.grid, this.origin, this.perspective),
+			metrics: getGridRoomMetrics(
+				this.grid,
+				this.origin,
+				this.perspective,
+				fov,
+				MAX_RANGE,
+			),
 		};
 		return this._geomCache;
 	}
