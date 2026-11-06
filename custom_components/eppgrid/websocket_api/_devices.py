@@ -22,8 +22,11 @@ from homeassistant.helpers import entity_registry as er
 from ..const import DOMAIN
 from ..const import GRID_COLS
 from ..const import GRID_ROWS
+from ..const import ORIGIN_MAX_COL
+from ..const import ORIGIN_MAX_ROW
 from ..const import STATIC_ON_DELAY_MAX
 from ..const import empty_zone_slots
+from ..const import parse_origin
 from ..device_manager._helpers import _esphome_object_id
 from . import _LOGGER
 from . import CONFIGURATION_DICT_SCHEMA
@@ -304,7 +307,7 @@ async def websocket_set_setup(
         "room_width": msg["room_width"],
         "room_depth": msg["room_depth"],
     }
-    # Clear room layout when calibration changes (grid dimensions may differ)
+    # Clear room layout (including its origin) when calibration changes
     device_config.pop("room_layout", None)
     # Store zone_presence flag — true on calibration, false on delete
     settings = device_config.get("settings", {})
@@ -334,6 +337,13 @@ async def websocket_set_setup(
 # -- set_room_layout --
 
 
+def _strict_int(value: Any) -> int:
+    """Validate an integer while rejecting booleans."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise vol.Invalid("expected int")
+    return value
+
+
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "eppgrid/set_room_layout",
@@ -347,6 +357,18 @@ async def websocket_set_setup(
         ),
         vol.Required("zone_slots"): _validate_zone_slots,
         vol.Optional("furniture", default=[]): FURNITURE_SCHEMA,
+        # Grid-cell coordinate of cell (0,0)'s top-left corner, in whole
+        # 300mm cells (not mm) — the smallest unit an origin can ever
+        # meaningfully take, since every painted cell sits on that grid.
+        #
+        # Omitted by callers that do not specify it; the connection layer
+        # falls back to the room_width-derived value when no origin is stored.
+        vol.Optional("origin"): vol.Schema(
+            {
+                vol.Required("col"): vol.All(_strict_int, vol.Range(min=-ORIGIN_MAX_COL, max=ORIGIN_MAX_COL)),
+                vol.Required("row"): vol.All(_strict_int, vol.Range(min=-ORIGIN_MAX_ROW, max=ORIGIN_MAX_ROW)),
+            }
+        ),
     }
 )
 @websocket_api.require_admin
@@ -363,11 +385,16 @@ async def websocket_set_room_layout(
         return
     mac = msg["mac"]
     device_config = manager.store.devices.setdefault(mac, {})
-    device_config["room_layout"] = {
+    prev_origin = device_config.get("room_layout", {}).get("origin")
+    parsed_origin = parse_origin(msg.get("origin", prev_origin))
+    room_layout: dict[str, Any] = {
         "grid_bytes": msg["grid_bytes"],
         "zone_slots": msg["zone_slots"],
         "furniture": msg.get("furniture", []),
     }
+    if parsed_origin is not None:
+        room_layout["origin"] = {"col": parsed_origin[0], "row": parsed_origin[1]}
+    device_config["room_layout"] = room_layout
     await manager.store.async_save()
     # No host gate: the debounced push reads the device at fire time and
     # no-ops safely (marking the mac for the failed-push recovery path)

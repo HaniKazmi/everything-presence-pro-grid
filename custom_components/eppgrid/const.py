@@ -1,5 +1,7 @@
 """Constants for the Everything Presence Pro integration."""
 
+from typing import Any
+
 DOMAIN = "eppgrid"
 
 # hass.data key holding the current panel bundle content hash. Set when the
@@ -17,6 +19,45 @@ CARD_BUNDLE_HASH_KEY = f"{DOMAIN}_current_card_hash"
 GRID_COLS = 20
 GRID_ROWS = 20
 GRID_CELL_SIZE_MM = 300  # Fixed 300mm x 300mm cells
+
+# Widest origin, in whole cells, that ``set_room_layout`` accepts on either
+# axis. Three canvases of slack: far beyond anything a real room reaches,
+# while still rejecting junk.
+ORIGIN_MAX_COL = 3 * GRID_COLS
+ORIGIN_MAX_ROW = 3 * GRID_ROWS
+
+
+def default_origin(room_width: float) -> tuple[int, int]:
+    """Grid anchor implied by a layout stored without an explicit ``origin``.
+
+    Room centred horizontally, front edge on row 0 — the placement that is
+    *derived* from ``room_width`` when the origin is not stored data. Only
+    ever the fallback for pre-existing layouts; anything saved since carries
+    its own origin, which can sit anywhere (including rows above the sensor).
+
+    Mirrors ``defaultOrigin`` in ``frontend/src/lib/grid.ts``; the two MUST
+    agree or a device and its panel will disagree about where the room is.
+
+    Returns:
+        ``(col, row)`` in whole cells.
+    """
+    room_cols = max(1, -(-int(room_width) // GRID_CELL_SIZE_MM))
+    return (GRID_COLS - room_cols) // 2, 0
+
+
+def parse_origin(raw: Any) -> tuple[int, int] | None:
+    """Validate a stored ``origin`` dict, returning ``(col, row)`` or ``None``.
+
+    Rejects booleans explicitly because ``isinstance(True, int)`` is True in
+    Python.
+    """
+    if not isinstance(raw, dict):
+        return None
+    col, row = raw.get("col"), raw.get("row")
+    if isinstance(col, int) and not isinstance(col, bool) and isinstance(row, int) and not isinstance(row, bool):
+        return col, row
+    return None
+
 
 # ESPHome API
 DEFAULT_PORT = 6053

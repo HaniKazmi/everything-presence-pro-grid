@@ -11,6 +11,7 @@ import {
 	cellIsInside,
 	defaultOrigin,
 	GRID_CELL_COUNT,
+	initGridFromRoom,
 	MAX_ZONES,
 } from "../grid.js";
 import { SETTINGS_DEFAULTS, SETTINGS_FIELD_MAP } from "../settings-defaults.js";
@@ -799,7 +800,42 @@ describe("parseConfig", () => {
 		expect(result.furniture).toEqual([]);
 	});
 
-	it("anchors a parsed grid to the origin its room width derives", () => {
+	it("parses a non-default stored origin (an extended/recentred room)", () => {
+		const config = {
+			calibration: {
+				perspective: [1, 0, 0, 0, 1, 0, 0, 0],
+				room_width: 3000,
+				room_depth: 4000,
+			},
+			room_layout: {
+				grid_bytes: new Array(GRID_CELL_COUNT).fill(0),
+				zone_slots: new Array(8).fill(null),
+				origin: { col: 9, row: 2 },
+			},
+		};
+		const result = parseConfig(config);
+		expect(result.origin).toEqual({ col: 9, row: 2 });
+	});
+
+	it("ignores a stored origin when there is no stored grid to anchor", () => {
+		// A grid seeded from room dimensions is anchored by the seeding, so an
+		// origin key on a layout without grid_bytes must not override it.
+		const config = {
+			calibration: {
+				perspective: [1, 0, 0, 0, 1, 0, 0, 0],
+				room_width: 3000,
+				room_depth: 3000,
+			},
+			room_layout: {
+				origin: { col: 9, row: 2 },
+			},
+		};
+		const result = parseConfig(config);
+		expect(result.origin).not.toEqual({ col: 9, row: 2 });
+		expect(result.origin).toEqual(initGridFromRoom(3000, 3000).origin);
+	});
+
+	it("falls back to defaultOrigin(roomWidth) when no origin was ever stored", () => {
 		const config = {
 			calibration: {
 				perspective: [1, 0, 0, 0, 1, 0, 0, 0],

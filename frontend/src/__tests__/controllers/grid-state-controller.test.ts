@@ -799,6 +799,48 @@ describe("GridStateController", () => {
 			applySpy.mockRestore();
 		});
 
+		it("does not move furniture when saving and reloading onto the same origin", async () => {
+			// Round-trip regression. The origin is per-device state, not a
+			// function of roomWidth, so a configuration that omits it forces the
+			// load to guess `defaultOrigin(roomWidth)` — wrong by however far the
+			// room has been extended, and it drags all the furniture with it.
+			host._configurationName = "RoundTrip";
+			host._grid = new Uint8Array(GRID_CELL_COUNT);
+			host._grid[5 * GRID_COLS + 6] = CELL_ROOM_BIT;
+			host._origin = { col: 4, row: 3 };
+			host._roomWidth = 2400;
+			host._roomDepth = 2400;
+			host._furniture = [
+				{
+					id: "f_1",
+					type: "svg",
+					icon: "armchair",
+					label: "Chair",
+					x: 900,
+					y: 1200,
+					width: 600,
+					height: 600,
+				} as any,
+			];
+			host.hass.callWS.mockResolvedValue({ configurations: {} });
+
+			await ctrl.saveConfiguration();
+			const saved = host.hass.callWS.mock.calls.find(
+				(c: any[]) => c[0].type === "eppgrid/save_configuration",
+			)![0].configuration;
+			expect(saved.origin).toEqual({ col: 4, row: 3 });
+
+			ctrl.configurations = [{ name: "RoundTrip", ...saved }];
+			const applySpy = vi
+				.spyOn(ctrl, "applyLayout")
+				.mockResolvedValue(undefined);
+			await ctrl.loadConfiguration("RoundTrip");
+			applySpy.mockRestore();
+
+			// Same grid, same origin ⇒ zero translation.
+			expect(host._furniture[0]).toMatchObject({ x: 900, y: 1200 });
+		});
+
 		it("anchors a configuration saved before the origin field to the derived origin", async () => {
 			// Backward compatibility: no `origin` key means the configuration was
 			// written when the anchor really was centred-on-row-0, so that is the

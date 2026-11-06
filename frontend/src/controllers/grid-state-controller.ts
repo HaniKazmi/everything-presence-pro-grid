@@ -6,7 +6,7 @@ import {
 	determineOverlayPaintAction,
 	determinePaintAction,
 } from "../lib/cell-painting.js";
-import { validHexColor } from "../lib/config-serialization.js";
+import { parseOrigin, validHexColor } from "../lib/config-serialization.js";
 import {
 	clampFurnitureMove,
 	computeFurnitureResize,
@@ -588,8 +588,9 @@ export class GridStateController implements ReactiveController {
 		zones: (Zone0Config | ZoneConfig | null)[];
 		roomWidth: number;
 		roomDepth: number;
-		// Always present: fetchConfigurations resolves it, so consumers never
-		// repeat that decision.
+		// Always present: fetchConfigurations resolves it (falling back to the
+		// derived anchor for configurations saved before the room became
+		// extendable), so consumers never repeat that decision.
 		origin: GridOrigin;
 		furniture?: FurnitureItem[];
 		settings?: { [key: string]: any };
@@ -606,8 +607,12 @@ export class GridStateController implements ReactiveController {
 					...data,
 					name,
 					// Resolve the anchor ONCE, here at the boundary, so no consumer
-					// has to remember how a saved configuration is anchored.
-					origin: defaultOrigin(data?.roomWidth),
+					// has to remember the fallback (or validate the stored blob —
+					// saved configurations go through a free-form size-capped dict
+					// server-side, so this is where a malformed origin is caught).
+					// Absent means the configuration predates the extendable room,
+					// when the anchor really was the derived centred-on-row-0 one.
+					origin: parseOrigin(data?.origin) ?? defaultOrigin(data?.roomWidth),
 				}),
 			);
 		} catch {
@@ -624,6 +629,13 @@ export class GridStateController implements ReactiveController {
 			zones,
 			roomWidth: this.host._roomWidth,
 			roomDepth: this.host._roomDepth,
+			// The grid blob is meaningless without the anchor it was painted
+			// against: cell (col,row) is at calibration-space
+			// ((col - origin.col) * 300, (row - origin.row) * 300) mm, and the
+			// origin is per-device state, not a function of roomWidth. Without
+			// it a restore falls back to `defaultOrigin(roomWidth)` and
+			// translates furniture against an anchor this template never used.
+			origin: { ...this.host._origin },
 			furniture: this.host._furniture.map((f) => ({ ...f })),
 			settings: this.host._buildSparseSettings(),
 		};
@@ -721,10 +733,12 @@ export class GridStateController implements ReactiveController {
 		const templateGrid = new Uint8Array(cfg.grid);
 		const currentHasRoom = gridHasInsideRoom(this.host._grid);
 		const templateHasRoom = gridHasInsideRoom(templateGrid);
-		// The anchor the template's own cells were painted against: a saved
-		// configuration stores room dimensions, and its grid was laid out
-		// against the anchor those dimensions derive.
-		const templateOrigin = defaultOrigin(cfg.roomWidth);
+		// The anchor the template's own cells were painted against. Stored
+		// since configurations started carrying `origin`; configurations saved
+		// before that always used the derived centred-on-row-0 placement, so
+		// that stays the fallback (and is correct for them).
+		const templateOrigin =
+			parseOrigin(cfg.origin) ?? defaultOrigin(cfg.roomWidth);
 		this.host._grid = alignTemplateGrid(templateGrid, this.host._grid);
 		this.host._zoneConfigs = Array.from(
 			{ length: NUM_ZONE_SLOTS },
@@ -913,6 +927,7 @@ export class GridStateController implements ReactiveController {
 				grid_bytes: Array.from(gridAtSave),
 				zone_slots: prunedSlots.map((z, idx) => serializeSlot(z, idx)),
 				furniture: filteredFurniture.map(serializeFurniture),
+				origin: this.host._origin,
 			});
 			// Save settings after layout — only needed when auto distances
 			// may have changed; manual distances don't change with layout.

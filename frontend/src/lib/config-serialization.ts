@@ -227,6 +227,15 @@ export function parseFurniture(rawFurniture: unknown): FurnitureItem[] {
 	});
 }
 
+/** Validate a stored `origin` blob: two finite integers, or null. */
+export function parseOrigin(raw: unknown): GridOrigin | null {
+	const o = raw as { col?: unknown; row?: unknown } | null | undefined;
+	if (o && Number.isInteger(o.col) && Number.isInteger(o.row)) {
+		return { col: o.col as number, row: o.row as number };
+	}
+	return null;
+}
+
 /**
  * Parse the grid (and its origin) from layout data, or initialize from room
  * dimensions.
@@ -258,7 +267,10 @@ export function parseGrid(
 			// Uint8Array assignment coerces non-numeric entries to 0.
 			grid[i] = src[i] as number;
 		}
-		return { grid, origin: defaultOrigin(roomWidth) };
+		return {
+			grid,
+			origin: parseOrigin(layout.origin) ?? defaultOrigin(roomWidth),
+		};
 	}
 	if (roomWidth > 0 && roomDepth > 0) {
 		return initGridFromRoom(roomWidth, roomDepth);

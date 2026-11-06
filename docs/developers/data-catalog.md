@@ -817,7 +817,23 @@ are named `"Zone {name}"` (e.g. `"Zone Armchair"`), target count entities
 `"Zone Rest of Room Target Count"`.
 
 **Request:**
-`{ "type": "eppgrid/set_room_layout", "mac": str, "grid_bytes": int[400], "zone_slots": ZoneSlot[8], "furniture": FurnitureItem[] }`
+`{ "type": "eppgrid/set_room_layout", "mac": str, "grid_bytes": int[400], "zone_slots": ZoneSlot[8], "furniture": FurnitureItem[], "origin"?: {"col": int, "row": int} }`
+
+`origin` anchors the 20×20 cell canvas to calibration space: it names the cell
+that sits at calibration-space (0, 0), so cell `(col, row)`'s centre is at
+`((col - origin.col + 0.5) * 300, (row - origin.row + 0.5) * 300)` mm. It is
+stored as whole cells because every reachable origin is an exact multiple of the
+300 mm cell; the device contract is millimetres, so the push converts
+(`origin_x = -origin.col * 300`, `origin_y = -origin.row * 300` — both negative
+for a room extended left of, or toward, the sensor).
+
+The field is optional and unmigrated: when it is absent the backend falls back
+to the pre-0.95 derivation (`col` centred from `room_width`, `row` 0), which
+reproduces the old layout exactly. It is stored as `room_layout.origin` and is
+dropped together with `room_layout` whenever `set_setup` recalibrates the room.
+It is what makes the room extendable in every direction after calibration —
+`room_width` / `room_depth` no longer participate in the coordinate mapping at
+all, and only seed the initial room rectangle and flag calibration validity.
 
 `grid_bytes` must contain exactly `GRID_COLS * GRID_ROWS` (400) entries —
 firmware rejects partial grids, so the schema does too. Each `furniture` item is
@@ -1373,7 +1389,7 @@ at all" from "this build compiled it out."
 {
     "AA:BB:CC:DD:EE:FF": {
         "calibration": {"perspective": [8 floats], "room_width": float, "room_depth": float},
-        "room_layout": {"grid_bytes": [400 ints], "zone_slots": ZoneSlot[8], "furniture": [...]},
+        "room_layout": {"grid_bytes": [400 ints], "zone_slots": ZoneSlot[8], "furniture": [...], "origin": {"col": int, "row": int}},
         "env_calibration": {"temperature_offset": float, "humidity_offset": float, "illuminance_offset": float},
         "motion_timeout": {"timeout": float},
         "tracking": {"max_range": float},
@@ -1389,6 +1405,14 @@ present), slots 1-7 hold named zones or `null`. This is the 0.94.0-or-newer
 storage format; layouts written by 0.93.x (with top-level `room_*` fields) are
 not migrated and must be re-applied once after upgrade.
 
+`room_layout.origin` is optional and absent on installs that predate it; it has a
+documented fallback (the derived origin above), so it needs no migration. Saved configurations
+carry their own `origin` for the same reason a layout does — the grid blob is
+meaningless without the anchor it was painted against — and a restore translates
+furniture by the difference between that anchor and the live device's. One saved
+before the field existed falls back to the derived anchor, which is what it
+really used.
+
 Saved configurations are stored separately in `EPPGridStore.configurations`
 using a matching shape:
 
@@ -1399,6 +1423,7 @@ using a matching shape:
         "zone_slots": ZoneSlot[8],   // same shape as room_layout.zone_slots
         "room_width": float,
         "room_depth": float,
+        "origin": {"col": int, "row": int},
         "furniture": [...],
         "settings": dict,            // sparse: only non-default fields
     }

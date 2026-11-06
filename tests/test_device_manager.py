@@ -3918,6 +3918,52 @@ class TestPushConfig:
             assert "grid_data" in grid_call[0][1]
             assert "origin_x" in grid_call[0][1]
 
+    async def _push_with_origin(self, device_config: dict) -> dict:
+        """Push a config and return the epp_set_grid payload."""
+        conn = DeviceConnection("192.168.1.100")
+
+        mock_perspective = MagicMock()
+        mock_perspective.name = "epp_set_perspective"
+        mock_grid = MagicMock()
+        mock_grid.name = "epp_set_grid"
+
+        with patch("custom_components.eppgrid.device_manager._connection.APIClient") as mock_cls:
+            mock_client = mock_cls.return_value
+            mock_client.connect = AsyncMock()
+            mock_client.list_entities_services = AsyncMock(return_value=([], [mock_perspective, mock_grid]))
+            mock_client.execute_service = AsyncMock()
+            mock_client.disconnect = AsyncMock()
+
+            await conn.async_connect()
+            await conn.async_push_config(device_config)
+
+            return mock_client.execute_service.call_args_list[1][0][1]
+
+    async def test_push_uses_the_stored_origin(self) -> None:
+        """A stored anchor is converted to the firmware's mm contract."""
+        payload = await self._push_with_origin(
+            {
+                "calibration": {"perspective": [1.0] * 8, "room_width": 3000.0, "room_depth": 4000.0},
+                "room_layout": {"grid_bytes": [0] * 100, "origin": {"col": 4, "row": 2}},
+            }
+        )
+
+        assert payload["origin_x"] == -1200.0
+        assert payload["origin_y"] == -600.0
+
+    async def test_push_derives_the_origin_when_none_is_stored(self) -> None:
+        """A layout stored without an explicit origin falls back to default_origin(room_width)."""
+        payload = await self._push_with_origin(
+            {
+                "calibration": {"perspective": [2.0] * 8, "room_width": 3000.0, "room_depth": 4000.0},
+                "room_layout": {"grid_bytes": [0] * 100},
+            }
+        )
+
+        # 3000mm room -> 10 cols -> centred at col 5, row 0.
+        assert payload["origin_x"] == -1500.0
+        assert payload["origin_y"] == -0.0
+
     async def test_push_config_zones(self) -> None:
         """push_config sends zone configuration JSON."""
         conn = DeviceConnection("192.168.1.100")

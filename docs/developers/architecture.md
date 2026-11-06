@@ -840,13 +840,14 @@ background, 1–7=named zones); bits 4–5 hold a 4-state overlay field
 dimensions. Constants: `GRID_COLS=20`, `GRID_ROWS=20`, `GRID_CELL_MM=300`.
 
 `GridOrigin` (`{col, row}`) is the anchor for the whole cell↔mm conversion — the
-grid cell sitting at calibration-space (0, 0). It is a value the grid carries
-rather than something re-derived from `roomWidth` at each call site, so both
-axes shift together and every conversion goes through one definition.
-`cellCenterMm(col, row, origin)` is that definition; `defaultOrigin(roomWidth)`
-produces the anchor a room's own width implies (centred horizontally, front edge
-on row 0), which is what `initGridFromRoom` seeds a fresh calibration with and
-what the backend derives when it pushes a grid.
+grid cell sitting at calibration-space (0, 0). It is stored per device
+(`room_layout.origin`, pushed to the firmware as `origin_x`/`origin_y`) rather
+than re-derived from `roomWidth`, so both axes shift together and every
+conversion goes through one definition. `cellCenterMm(col, row, origin)` is that
+definition; `defaultOrigin(roomWidth)` produces the anchor a room's own width
+implies (centred horizontally, front edge on row 0) — what `initGridFromRoom`
+seeds a fresh calibration with, and the fallback for a layout stored before the
+field existed, mirrored by `default_origin` in `const.py`.
 
 **coordinates.ts** — `mapTargetToGridCell(x, y, origin)` maps room-space
 coordinates to fractional grid cell position, relative to the grid origin.
