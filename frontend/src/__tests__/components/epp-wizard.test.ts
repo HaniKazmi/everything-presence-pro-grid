@@ -648,4 +648,35 @@ describe("capture overlay a11y (focus + Escape)", () => {
 		document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
 		expect(a._wizardCapturing).toBe(false);
 	});
+
+	it("opens offset disclosure when re-selecting a corner with saved offsets and collapses on empty corners", async () => {
+		const el = createWizard({ mode: "wizard" });
+		const a = el as any;
+		a._setupStep = "corners";
+		a._wizardCorners = [
+			{ raw_x: -1000, raw_y: 500, offset_side: 300, offset_fb: 0 },
+			{ raw_x: 1000, raw_y: 500, offset_side: 0, offset_fb: 0 },
+			null,
+			null,
+		];
+		a._wizardCornerIndex = 2;
+		document.body.appendChild(el);
+		await el.updateComplete;
+
+		const details = () =>
+			el.shadowRoot!.querySelector<HTMLDetailsElement>(".offset-details")!;
+		expect(details().open).toBe(false);
+
+		const chips = el.shadowRoot!.querySelectorAll<HTMLElement>(".corner-chip");
+		// Re-select corner 0 (has 30cm side offset) → disclosure opens automatically
+		chips[0].click();
+		await el.updateComplete;
+		expect(details().open).toBe(true);
+		expect(a._wizardOffsetSide).toBe("30");
+
+		// Re-select corner 1 (no offsets) → disclosure collapses
+		chips[1].click();
+		await el.updateComplete;
+		expect(details().open).toBe(false);
+	});
 });

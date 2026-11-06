@@ -61,6 +61,7 @@ export class EppWizard extends LitElement {
 	@state() private _wizardCapturePaused = false;
 	@state() private _wizardOffsetSide = "";
 	@state() private _wizardOffsetFb = "";
+	@state() private _offsetsOpen = false;
 	@state() private _dismissTutorial = false;
 	// Translation key of the error shown next to the Save button, or null.
 	@state() private _saveError: string | null = null;
@@ -160,6 +161,7 @@ export class EppWizard extends LitElement {
 		this._wizardOffsetFb = corner?.offset_fb
 			? String(corner.offset_fb / 10)
 			: "";
+		this._offsetsOpen = Boolean(this._wizardOffsetSide || this._wizardOffsetFb);
 	}
 
 	// --- Capture ---
@@ -509,6 +511,30 @@ export class EppWizard extends LitElement {
       .corner-offsets {
         display: flex;
         align-items: center;
+        gap: var(--epp-space-2, 8px);
+      }
+
+      /* Offset fields are the advanced path (most corners are reachable) —
+         collapsed by default, opened only when a corner genuinely can't be
+         reached. */
+      .offset-details {
+        border: 1px solid var(--divider-color, #e0e0e0);
+        border-radius: var(--epp-radius-md, 10px);
+        padding: var(--epp-space-2, 8px) var(--epp-space-3, 12px);
+      }
+
+      .offset-details summary {
+        cursor: pointer;
+        font-size: var(--epp-font-sm, 13px);
+        color: var(--secondary-text-color, #757575);
+        font-weight: 500;
+      }
+
+      .offset-details[open] summary {
+        margin-bottom: var(--epp-space-2, 8px);
+      }
+
+      .offset-details .corner-offsets {
         gap: var(--epp-space-2, 8px);
       }
 
@@ -907,6 +933,9 @@ export class EppWizard extends LitElement {
 										this._wizardOffsetFb = prev?.offset_fb
 											? String(prev.offset_fb / 10)
 											: "";
+										this._offsetsOpen = Boolean(
+											this._wizardOffsetSide || this._wizardOffsetFb,
+										);
 									}}
                 >
                   ${this.localize(name)} ${done ? "\u2713" : ""}
@@ -922,47 +951,56 @@ export class EppWizard extends LitElement {
 					})}
         </div>
 
-        <div class="corner-offsets">
-          <span class="offset-label">${this.localize("wizard.distance_from")}</span>
-          <div class="offset-inputs">
+        <details
+          class="offset-details"
+          ?open=${this._offsetsOpen}
+          @toggle=${(e: Event) => {
+						this._offsetsOpen = (e.currentTarget as HTMLDetailsElement).open;
+					}}
+        >
+          <summary>${this.localize("wizard.cant_reach_this_corner")}</summary>
+          <div class="corner-offsets">
+            <span class="offset-label">${this.localize("wizard.distance_from")}</span>
+            <div class="offset-inputs">
+              <epp-field
+              class="offset-input"
+              type="number"
+              min="0"
+              step="1"
+              placeholder="${this.localize("wizard.distance_from_side", { wall: this.localize(sideLabel) })}"
+              .value=${this._wizardOffsetSide}
+              @value-changed=${(e: CustomEvent) => {
+								e.stopPropagation();
+								this._wizardOffsetSide = e.detail.value;
+								const val = 10 * (parseFloat(this._wizardOffsetSide) || 0);
+								const corner = this._wizardCorners[idx];
+								if (corner) {
+									corner.offset_side = val;
+									this._recomputeDimsIfAllMarked();
+								}
+							}}
+            ></epp-field>
             <epp-field
-            class="offset-input"
-            type="number"
-            min="0"
-            step="1"
-            placeholder="${this.localize("wizard.distance_from_side", { wall: this.localize(sideLabel) })}"
-            .value=${this._wizardOffsetSide}
-            @value-changed=${(e: CustomEvent) => {
-							e.stopPropagation();
-							this._wizardOffsetSide = e.detail.value;
-							const val = 10 * (parseFloat(this._wizardOffsetSide) || 0);
-							const corner = this._wizardCorners[idx];
-							if (corner) {
-								corner.offset_side = val;
-								this._recomputeDimsIfAllMarked();
-							}
-						}}
-          ></epp-field>
-          <epp-field
-            class="offset-input"
-            type="number"
-            min="0"
-            step="1"
-            placeholder="${this.localize("wizard.distance_from_side", { wall: this.localize(fbLabel) })}"
-            .value=${this._wizardOffsetFb}
-            @value-changed=${(e: CustomEvent) => {
-							e.stopPropagation();
-							this._wizardOffsetFb = e.detail.value;
-							const val = 10 * (parseFloat(this._wizardOffsetFb) || 0);
-							const corner = this._wizardCorners[idx];
-							if (corner) {
-								corner.offset_fb = val;
-								this._recomputeDimsIfAllMarked();
-							}
-						}}
-          ></epp-field>
+              class="offset-input"
+              type="number"
+              min="0"
+              step="1"
+              placeholder="${this.localize("wizard.distance_from_side", { wall: this.localize(fbLabel) })}"
+              .value=${this._wizardOffsetFb}
+              @value-changed=${(e: CustomEvent) => {
+								e.stopPropagation();
+								this._wizardOffsetFb = e.detail.value;
+								const val = 10 * (parseFloat(this._wizardOffsetFb) || 0);
+								const corner = this._wizardCorners[idx];
+								if (corner) {
+									corner.offset_fb = val;
+									this._recomputeDimsIfAllMarked();
+								}
+							}}
+            ></epp-field>
+            </div>
           </div>
-        </div>
+        </details>
 
         ${this._renderMiniSensorView()}
 
@@ -979,6 +1017,7 @@ export class EppWizard extends LitElement {
         `
 						: html`
           <p style="font-size: var(--epp-font-sm, 13px); color: var(--secondary-text-color); margin: var(--epp-space-3, 12px) 0 4px;">
+            ${this.localize("wizard.measured_size", { width: (this._wizardRoomWidth / 1000).toFixed(1), depth: (this._wizardRoomDepth / 1000).toFixed(1) })}
             ${this.localize("wizard.save_prompt")}
           </p>
         `
