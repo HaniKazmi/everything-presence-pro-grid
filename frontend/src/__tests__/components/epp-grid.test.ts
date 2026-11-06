@@ -1233,6 +1233,65 @@ describe("epp-grid darkness (sensor FOV)", () => {
 		document.body.removeChild(el);
 	});
 
+	it("dispatches unreachable-paint the first time a stroke touches an out-of-reach cell", async () => {
+		const perspective = [1, 0, 1500, 0, 1, 0, 0, 0];
+		const el = createGrid({
+			perspective,
+			maxRangeMm: 500,
+			editable: true,
+		});
+		document.body.appendChild(el);
+		await el.updateComplete;
+
+		const unreachable: Event[] = [];
+		el.addEventListener("unreachable-paint", (e) => unreachable.push(e));
+
+		const cells = el.shadowRoot!.querySelectorAll(
+			".cell",
+		) as NodeListOf<HTMLElement>;
+		const beyondCell = Array.from(cells).find(isBeyondMaxRangeCell);
+		expect(beyondCell).toBeDefined();
+		beyondCell!.dispatchEvent(
+			new PointerEvent("pointerdown", { bubbles: true }),
+		);
+
+		expect(unreachable.length).toBe(1);
+
+		document.body.removeChild(el);
+	});
+
+	it("does not dispatch unreachable-paint for an in-range cell", async () => {
+		const perspective = [1, 0, 1500, 0, 1, 0, 0, 0];
+		const el = createGrid({
+			perspective,
+			maxRangeMm: 6000,
+			editable: true,
+		});
+		document.body.appendChild(el);
+		await el.updateComplete;
+
+		const unreachable: Event[] = [];
+		el.addEventListener("unreachable-paint", (e) => unreachable.push(e));
+
+		const cells = el.shadowRoot!.querySelectorAll(
+			".cell",
+		) as NodeListOf<HTMLElement>;
+		// A cell that is neither dark (out-of-cone) nor beyond-max-range.
+		const inRangeCell = Array.from(cells).find(
+			(c) =>
+				!c.style.cssText.includes("c8c8c8") &&
+				!isBeyondMaxRangeCell(c as HTMLElement),
+		);
+		expect(inRangeCell).toBeDefined();
+		inRangeCell!.dispatchEvent(
+			new PointerEvent("pointerdown", { bubbles: true }),
+		);
+
+		expect(unreachable.length).toBe(0);
+
+		document.body.removeChild(el);
+	});
+
 	it("does not render interference stripes on dark cells", async () => {
 		const perspective = [1, 0, 1500, 0, 1, 0, 0, 0];
 		const { grid } = initGridFromRoom(3000, 4000);

@@ -17,7 +17,11 @@
 		"clear_heatmap_confirm": "¿Borrar todos los datos del mapa de calor acumulados de este dispositivo? No se puede deshacer.",
 		"clear_heatmap_error": "No se pudo borrar el mapa de calor: puede que el dispositivo esté sin conexión.",
 		"clear": "Borrar",
-		"ok": "OK"
+		"ok": "OK",
+		"unreachable_hint": "Las celdas rayadas están fuera del alcance actual del sensor. Aumentar la distancia máxima (Ajustes → Rangos de detección) puede acercar algunas — el campo de visión del sensor es fijo, así que algunas siempre quedarán fuera de alcance.",
+		"unreachable_hint_dismiss": "Descartar",
+		"out_of_cone_hatch": "Fuera del campo de visión de 120° del sensor: nunca puede detectar presencia aquí.",
+		"beyond_max_range_hatch": "Dentro del campo de visión del sensor, pero más allá de la distancia máxima configurada."
 	},
 	"furniture": {
 		"armchair": "Sillón",

@@ -17,7 +17,11 @@
 		"clear_heatmap_confirm": "Vymazat všechna nahromaděná data heatmapy pro toto zařízení? Tuto akci nelze vrátit zpět.",
 		"clear_heatmap_error": "Heatmapu se nepodařilo vymazat — zařízení může být offline.",
 		"clear": "Vymazat",
-		"ok": "OK"
+		"ok": "OK",
+		"unreachable_hint": "Šrafované buňky jsou mimo současný dosah senzoru. Zvýšení maximální vzdálenosti (Nastavení → Rozsahy detekce) může některé z nich dostat do dosahu — zorné pole senzoru je pevné, takže některé zůstanou vždy mimo dosah.",
+		"unreachable_hint_dismiss": "Skrýt",
+		"out_of_cone_hatch": "Mimo 120° zorné pole senzoru — zde nemůže nikdy detekovat přítomnost.",
+		"beyond_max_range_hatch": "V zorném poli senzoru, ale za nastavenou maximální vzdáleností."
 	},
 	"furniture": {
 		"armchair": "Křeslo",

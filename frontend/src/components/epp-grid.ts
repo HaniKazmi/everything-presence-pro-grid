@@ -895,7 +895,8 @@ export class EppGrid extends LitElement {
 				// out of the sensor's reach (out of the 120° cone or beyond the
 				// configured max range). A room can extend past what the sensor can
 				// currently see; the cross-hatch stays as a decoration explaining why
-				// nothing will be detected there, not a restriction on what can be
+				// nothing will be detected there (the panel legends both hatches in
+				// its _renderUnreachableHint), not a restriction on what can be
 				// painted. The live grid stays a passive display (hover there
 				// used to dispatch cell-paint events nothing listened to).
 				const paintable = this.editable;
@@ -945,6 +946,19 @@ export class EppGrid extends LitElement {
 				composed: true,
 			}),
 		);
+		// Fired on every stroke that starts on an out-of-reach cell (not just
+		// ones that grow the room there) — the hint is about expectations
+		// ("nothing detected here"), which erasing a cell doesn't change. The
+		// panel dismisses this itself after the first showing; this component
+		// stays stateless about it.
+		// Reach comes from the shared scan rather than being threaded in from
+		// the render loop, so any future paint entry point gets it for free
+		// instead of having to re-plumb the flag.
+		if (this._getScan().status[index] !== "in_range") {
+			this.dispatchEvent(
+				new CustomEvent("unreachable-paint", { bubbles: true, composed: true }),
+			);
+		}
 	}
 
 	// Throttle: skip repeats on the same cell during a continuous hover.

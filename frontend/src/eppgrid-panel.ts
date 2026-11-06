@@ -46,6 +46,7 @@ import {
 	ORIGIN_UNSET,
 	type OverlayMode,
 } from "./lib/grid.js";
+import { CELL_COLOR_ROOM, cellBackgroundCss } from "./lib/heatmap.js";
 import { getHelpUrl, type PanelTab } from "./lib/help-url.js";
 import { integrationPageLink } from "./lib/integration-page.js";
 import {
@@ -62,8 +63,10 @@ import {
 	SETTINGS_FIELD_MAP,
 } from "./lib/settings-defaults.js";
 import {
+	isUnreachableHintDismissed,
 	persistHeatmapEnabled,
 	persistSelectedMac,
+	persistUnreachableHintDismissed,
 	readHeatmapEnabled,
 } from "./lib/storage.js";
 import { tablistKeydownIndex } from "./lib/tablist-nav.js";
@@ -1098,6 +1101,10 @@ export class EPPGridPanel extends LitElement {
 		typeof location !== "undefined" ? location.hash : "",
 	).view;
 	@state() private _openAccordions: Set<string> = new Set();
+	// Shown the first time this session a paint stroke touches a cell out of
+	// the sensor's reach; dismissing it persists via localStorage (see
+	// lib/storage.ts) so it doesn't reappear on a later visit.
+	@state() private _showUnreachableHint = false;
 
 	// Perspective transform state (client-side, set after corner marking)
 	@state() _perspective: number[] | null = null;
@@ -1899,6 +1906,16 @@ export class EPPGridPanel extends LitElement {
 		this._gridCtrl.onCellMouseUp();
 	}
 
+	private _onUnreachablePaint(): void {
+		if (this._showUnreachableHint || isUnreachableHintDismissed()) return;
+		this._showUnreachableHint = true;
+	}
+
+	private _dismissUnreachableHint(): void {
+		this._showUnreachableHint = false;
+		persistUnreachableHintDismissed();
+	}
+
 	// -- Zone management --
 
 	private _addZone(): void {
@@ -2409,6 +2426,60 @@ export class EPPGridPanel extends LitElement {
       font-size: 13px;
       color: var(--secondary-text-color, #757575);
       margin: 0;
+    }
+
+    .unreachable-hint {
+      display: flex;
+      align-items: flex-start;
+      gap: var(--epp-space-2, 8px);
+      margin: 0 0 var(--epp-space-3, 12px);
+      padding: var(--epp-space-2, 8px) var(--epp-space-3, 12px);
+      border: 1px solid var(--epp-border, #e0e0e0);
+      border-radius: var(--epp-radius-md, 10px);
+      background: var(--epp-surface-2, #f5f5f5);
+      color: var(--epp-text, #212121);
+      font-size: var(--epp-font-base, 14px);
+    }
+
+    .unreachable-hint > ha-icon {
+      flex: 0 0 auto;
+      color: var(--epp-accent, #03a9f4);
+    }
+
+    .unreachable-hint .message {
+      flex: 1;
+    }
+
+    .unreachable-hint .message p {
+      margin: 0;
+    }
+
+    .unreachable-hint .hatch-legend {
+      list-style: none;
+      margin: var(--epp-space-2, 8px) 0 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: var(--epp-space-1, 4px);
+      font-size: var(--epp-font-xs, 12px);
+      color: var(--epp-text-muted, var(--secondary-text-color, #757575));
+    }
+
+    .unreachable-hint .hatch-legend li {
+      display: flex;
+      align-items: center;
+      gap: var(--epp-space-2, 8px);
+    }
+
+    /* Geometry only — each swatch's fill comes from the SAME
+       cellBackgroundCss() the grid cells use, inline, so the legend cannot
+       drift from what it is describing. */
+    .unreachable-hint .swatch {
+      flex: 0 0 auto;
+      width: var(--epp-space-4, 16px);
+      height: var(--epp-space-4, 16px);
+      border: 1px solid var(--epp-border, #e0e0e0);
+      border-radius: var(--epp-radius-sm, 6px);
     }
 
     .loading-container {
@@ -3504,6 +3575,47 @@ export class EPPGridPanel extends LitElement {
 		}
 	};
 
+	private _renderUnreachableHint() {
+		if (!this._showUnreachableHint) return nothing;
+		// The two unreachable states are drawn differently (out-of-cone is
+		// washed toward grey, beyond-max-range keeps the cell colour) and only
+		// one of them is fixable, so the hint legends both with the swatch the
+		// user is actually looking at. This is the moment the distinction
+		// matters — a permanent legend under the grid would be clutter for
+		// everyone else.
+		return html`
+			<div class="unreachable-hint" role="status">
+				<ha-icon icon="mdi:radar"></ha-icon>
+				<div class="message">
+					<p>${this._localize("grid.unreachable_hint")}</p>
+					<ul class="hatch-legend">
+						<li>
+							<span
+								class="swatch"
+								style=${cellBackgroundCss(CELL_COLOR_ROOM, "cone")}
+								aria-hidden="true"
+							></span>
+							${this._localize("grid.out_of_cone_hatch")}
+						</li>
+						<li>
+							<span
+								class="swatch"
+								style=${cellBackgroundCss(CELL_COLOR_ROOM, "range")}
+								aria-hidden="true"
+							></span>
+							${this._localize("grid.beyond_max_range_hatch")}
+						</li>
+					</ul>
+				</div>
+				<epp-icon-button
+					icon="mdi:close"
+					.label=${this._localize("grid.unreachable_hint_dismiss")}
+					@click=${() => this._dismissUnreachableHint()}
+				></epp-icon-button>
+			</div>
+		`;
+	}
+
 	private _renderLiveGrid() {
 		// Pure render: last-in-room-position tracking for the pending-target
 		// display lives in TargetController.handleTargetData (per data frame),
@@ -3932,6 +4044,7 @@ export class EPPGridPanel extends LitElement {
 									else if (action === "enter") this._onCellMouseEnter(index);
 									else if (action === "up") this._onCellMouseUp();
 								}}
+                @unreachable-paint=${() => this._onUnreachablePaint()}
                 @furniture-select=${(e: CustomEvent) => {
 									this._selectedFurnitureId = e.detail;
 								}}
@@ -4001,6 +4114,7 @@ export class EPPGridPanel extends LitElement {
         ${this._renderHeader()}
         <div class="editor-shell" @focusin=${this._onEditorFocusIn} @focusout=${this._onEditorFocusOut}>
           <div class="grid-column">
+            ${this._renderUnreachableHint()}
             <div class="grid-container" @click=${onGridContainerClick}>
               ${gridTemplate}
             </div>

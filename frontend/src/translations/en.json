@@ -17,7 +17,11 @@
 		"clear_heatmap_confirm": "Clear all accumulated heatmap data for this device? This can't be undone.",
 		"clear_heatmap_error": "Couldn't clear the heatmap — the device may be offline.",
 		"clear": "Clear",
-		"ok": "OK"
+		"ok": "OK",
+		"unreachable_hint": "Striped cells are outside the sensor's current reach. Raising Max distance (Settings → Detection Ranges) can bring some of them into range — the sensor's field of view is fixed, so a few will always stay out of reach.",
+		"unreachable_hint_dismiss": "Dismiss",
+		"out_of_cone_hatch": "Outside the sensor's 120° field of view — it can never detect presence here.",
+		"beyond_max_range_hatch": "Inside the sensor's field of view, but past the configured Max distance."
 	},
 	"furniture": {
 		"armchair": "Armchair",

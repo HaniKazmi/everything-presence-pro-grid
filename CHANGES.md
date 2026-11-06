@@ -13,13 +13,14 @@ firmware downloads, see the
     all the calibration needs — then grow the room out to the real walls by
     painting cells in the Detection zones editor, in any direction including back
     toward the sensor. Cells you have already painted keep their real-world
-    positions, so zones and furniture stay put as the room grows. See
-    [Growing the room after calibration](https://clintongormley.github.io/everything-presence-pro-grid/user-guide/detection-zones/#growing-the-room-after-calibration).
+    positions, so zones and furniture stay put as the room grows.
 - **Paint cells the sensor can't currently see.** Cells outside the sensor's 120°
     field of view or past its Max distance are still shaded and cross-hatched to
     show that, but they now take paint like any other cell and can be added to
-    the room and to zones. Max distance left on Auto follows the painted room by
-    itself; set manually, it needs raising before presence there is reported.
+    the room and to zones. The first time you paint one, an inline note explains
+    that presence there won't be reported until Max distance is raised — or left
+    on Auto, which follows the painted room by itself. See
+    [Growing the room after calibration](https://clintongormley.github.io/everything-presence-pro-grid/user-guide/detection-zones/#growing-the-room-after-calibration).
 
 ## v1.11.0 — 2026-11-27
 

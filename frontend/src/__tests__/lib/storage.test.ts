@@ -1,16 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	isLangRequestDismissed,
+	isUnreachableHintDismissed,
 	persistCardHeatmapEnabled,
 	persistDismissedLangRequest,
 	persistHeatmapEnabled,
 	persistSelectedMac,
+	persistUnreachableHintDismissed,
 	readCardHeatmapEnabled,
 	readHeatmapEnabled,
 	readStoredMac,
 	STORAGE_KEY_CARD_HEATMAP_ENABLED,
 	STORAGE_KEY_LANG_REQUEST_DISMISSED,
 	STORAGE_KEY_SELECTED_MAC,
+	STORAGE_KEY_UNREACHABLE_HINT_DISMISSED,
 } from "../../lib/storage.js";
 
 describe("lib/storage", () => {
@@ -190,6 +193,48 @@ describe("lib/storage", () => {
 			expect(
 				localStorage.getItem(`${STORAGE_KEY_CARD_HEATMAP_ENABLED}dev-1`),
 			).toBe("0");
+		});
+	});
+
+	describe("unreachable-paint hint dismissal", () => {
+		it("returns false when nothing is stored", () => {
+			expect(isUnreachableHintDismissed()).toBe(false);
+		});
+
+		it("round-trips the dismissal", () => {
+			persistUnreachableHintDismissed();
+			expect(isUnreachableHintDismissed()).toBe(true);
+			expect(localStorage.getItem(STORAGE_KEY_UNREACHABLE_HINT_DISMISSED)).toBe(
+				"1",
+			);
+		});
+
+		it("is global, not keyed per device", () => {
+			// The hint explains a general concept (out-of-reach cells take
+			// paint but won't detect), so one dismissal covers every device.
+			persistUnreachableHintDismissed();
+			expect(localStorage.length).toBe(1);
+		});
+
+		it("treats any other stored value as not dismissed", () => {
+			localStorage.setItem(STORAGE_KEY_UNREACHABLE_HINT_DISMISSED, "0");
+			expect(isUnreachableHintDismissed()).toBe(false);
+		});
+
+		it("returns false when localStorage throws on read", () => {
+			const spy = vi.spyOn(localStorage, "getItem").mockImplementation(() => {
+				throw new Error("blocked");
+			});
+			expect(isUnreachableHintDismissed()).toBe(false);
+			spy.mockRestore();
+		});
+
+		it("swallows write errors", () => {
+			const spy = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+				throw new Error("blocked");
+			});
+			expect(() => persistUnreachableHintDismissed()).not.toThrow();
+			spy.mockRestore();
 		});
 	});
 
