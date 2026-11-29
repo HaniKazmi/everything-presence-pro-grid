@@ -14,9 +14,9 @@ Everything Presence Grid runs on two hardware models. Both share the same
 firmware core and the same zone engine, so the spatial features — zones, the
 grid, target tracking, room calibration, and heatmaps — work identically on
 each. The **Everything Presence Lite** is a lower-cost subset of the
-**Everything Presence Pro**: it keeps all the spatial features, plus CO₂ and
-light level, and drops the static-presence radar, motion sensor,
-temperature/humidity, relay, addressable RGB LED, Bluetooth, and Ethernet.
+**Everything Presence Pro**: it keeps all the spatial features, plus CO₂,
+light level, and Bluetooth LE proxy, and drops the static-presence radar,
+motion sensor, temperature/humidity, relay, addressable RGB LED, and Ethernet.
 
 | Feature                                 | Everything Presence Pro | Everything Presence Lite |
 | --------------------------------------- | :---------------------: | :----------------------: |
@@ -28,7 +28,7 @@ temperature/humidity, relay, addressable RGB LED, Bluetooth, and Ethernet.
 | Illuminance / light level (BH1750)      |            ✓            |            ✓             |
 | OTA updates & diagnostics               |            ✓            |            ✓             |
 | Occupancy (fused room presence)         |            ✓            |            ✓             |
-| Bluetooth LE proxy                      |            ✓            |            —             |
+| Bluetooth LE proxy                      |            ✓            |            ✓             |
 | Static-presence radar (SEN0609)         |            ✓            |            —             |
 | Motion sensor (PIR)                     |            ✓            |            —             |
 | Target Presence & mmWave Presence       |            ✓            |            —             |
@@ -176,14 +176,13 @@ ships a single `wifi-lite-co2` variant. It's CO2-capable and works whether or
 not the SCD40 add-on is fitted — a missing module is handled gracefully. See
 [Models](#models).
 
-The **Pro variants** also run **Bluetooth LE**. Home Assistant exposes each Pro
-as a Bluetooth proxy for nearby BLE devices like temperature tags, buttons, or
+All variants also run **Bluetooth LE**. Home Assistant exposes each device as a
+Bluetooth proxy for nearby BLE devices like temperature tags, buttons, or
 presence badges. If you've got BLE hardware around the house, each device
-becomes another reception point. The Lite has no usable Bluetooth, so its build
-leaves BLE out entirely.
+becomes another reception point.
 
-On the Pro, a **BLE Scan** switch under the device's Configuration entities lets
-you turn the scan off when you don't need the proxy — useful if you have heavy
+A **BLE Scan** switch under the device's Configuration entities lets you turn
+the scan off when you don't need the proxy — useful if you have heavy
 proxied-BLE load and need to claw back heap headroom (each proxied device adds
 ~5-10 KB resident, plus transient processing spikes). See
 [Troubleshooting → Free up memory by disabling BLE](troubleshooting.md#free-up-memory-by-disabling-ble)
