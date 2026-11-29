@@ -4,6 +4,12 @@ User-facing changes to Everything Presence Grid. For full release assets and
 firmware downloads, see the
 [GitHub releases page](https://github.com/clintongormley/everything-presence-pro-grid/releases).
 
+## v1.12.1 — 2026-11-29
+
+- **Bluetooth proxy re-enabled on Everything Presence Lite.** The `wifi-lite-co2`
+    firmware now includes `bluetooth-base.yaml` again (active ESPHome Bluetooth
+    proxy, runtime **BLE Scan** switch, and automatic pause during OTA updates).
+
 ## v1.12.0 — 2026-11-29
 
 ### New features
