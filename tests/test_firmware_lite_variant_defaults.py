@@ -173,24 +173,18 @@ def test_lite_is_wifi_only() -> None:
     assert _device_config(LITE_VARIANT_YAML)["ethernet_enabled"] is False
 
 
-def test_lite_does_not_compile_bluetooth() -> None:
-    """The Lite hardware has no usable Bluetooth, so the firmware must not pull
-    in the BLE controller / proxy — it only burns heap on a board that can't use it.
-
-    bluetooth-base.yaml is what declares esp32_ble / esp32_ble_tracker /
-    bluetooth_proxy, so the check is that the merged Lite config carries none of
-    those components (i.e. the Lite variant does not `!include` that package).
-    """
+def test_lite_compiles_bluetooth_proxy() -> None:
+    """The Lite runs on ESP32 with Bluetooth LE and ships with ESPHome Bluetooth
+    proxy enabled (with the runtime BLE Scan switch from bluetooth-base.yaml)."""
     config = load_variant(LITE_VARIANT_YAML)
     for component in ("esp32_ble", "esp32_ble_tracker", "bluetooth_proxy"):
-        assert component not in config, f"the Lite must not compile in {component!r} — it has no usable Bluetooth."
+        assert component in config, f"the Lite must include {component!r} via bluetooth-base.yaml."
 
 
-def test_lite_reports_bluetooth_disabled() -> None:
+def test_lite_reports_bluetooth_enabled() -> None:
     """`bluetooth_enabled` reaches the panel via get_build_flags; with the BLE
-    proxy gone it must report false so the panel offers no BLE control for a
-    radio the board can't use."""
-    assert _device_config(LITE_VARIANT_YAML)["bluetooth_enabled"] is False
+    proxy included it must report true."""
+    assert _device_config(LITE_VARIANT_YAML)["bluetooth_enabled"] is True
 
 
 def test_lite_env_calibration_takes_the_same_arguments_as_the_pro() -> None:
