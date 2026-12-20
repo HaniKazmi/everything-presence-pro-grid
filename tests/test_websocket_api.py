@@ -654,9 +654,7 @@ class TestWebSocketSetRoomLayout:
             "furniture": [],
         }
 
-    async def test_origin_is_stored_in_room_layout(
-        self, hass: HomeAssistant, config_entry: MockConfigEntry
-    ) -> None:
+    async def test_origin_is_stored_in_room_layout(self, hass: HomeAssistant, config_entry: MockConfigEntry) -> None:
         """The anchor lands in room_layout.origin."""
         mock_dm = await setup_integration(hass, config_entry)
         register_managed_device(mock_dm)

@@ -9,6 +9,7 @@ from unittest.mock import patch
 import pytest
 from homeassistant.core import HomeAssistant
 
+from custom_components.eppgrid.const import GITHUB_OWNER
 from custom_components.eppgrid.device_manager import DeviceManager
 from custom_components.eppgrid.device_manager import ManagedDevice
 from custom_components.eppgrid.storage import EPPGridStore
@@ -68,7 +69,7 @@ async def test_trigger_uses_local_url_when_available(manager: DeviceManager) -> 
 
 async def test_trigger_falls_back_to_github_when_no_local_url(manager: DeviceManager) -> None:
     url = await _run_trigger(manager, None)
-    assert url.startswith("https://clintongormley.github.io/")
+    assert url.startswith(f"https://{GITHUB_OWNER}.github.io/")
     assert url.endswith("/wifi-ble-co2.json")
 
 
@@ -93,7 +94,7 @@ async def test_trigger_forces_github_when_prefer_local_false(manager: DeviceMana
     # Local serving must not even be attempted.
     local_mock.assert_not_awaited()
     _name, payload = session.async_execute_service.await_args.args
-    assert payload["url"].startswith("https://clintongormley.github.io/")
+    assert payload["url"].startswith(f"https://{GITHUB_OWNER}.github.io/")
     assert payload["url"].endswith("/wifi-ble-co2.json")
 
 
@@ -105,7 +106,7 @@ def test_ota_was_locally_served(manager: DeviceManager) -> None:
     assert manager.ota_was_locally_served(MAC) is True
 
     manager._ota_manifest_urls[MAC] = (
-        "https://clintongormley.github.io/everything-presence-pro-grid/fw/v1.8.0/wifi-ble-co2.json"
+        f"https://{GITHUB_OWNER}.github.io/everything-presence-pro-grid/fw/v1.8.0/wifi-ble-co2.json"
     )
     assert manager.ota_was_locally_served(MAC) is False
 
